@@ -86,6 +86,11 @@ starts and stops, for driving external hardware.  No ALSA bridge or
   source or Quantize changes, and restart in time.  Internal sync no longer drops a
   cycle boundary, and MIDI clock sync no longer starts a synced recording
   early.
+- MIDI clock sync puts its bars on the master's downbeats (stock has them
+  a tick early), keeps a bar mark that arrives at the same moment as the
+  Start or another clock (stock loses it, and a waiting recording starts
+  a bar late), and reads the tempo right from the first beat after a
+  Start, so "auto 8th" no longer doubles Eighths/Cycle there.
 - A Once plays the whole loop, and a Trigger after Replace or Substitute
   keeps the loop.  Pause from Mute ends Paused.
 - No crash when a recording waiting for its stop runs out of loop memory.

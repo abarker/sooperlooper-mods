@@ -166,6 +166,17 @@ item links to its full description.
   next boundary.  Clock on ``midi_in``, with its perfectly regular timing,
   hit this reliably; clock through ALSA only rarely.
 
+- **MIDI clock bars on the downbeat, and a steady tempo after Start**
+  (three stock bug fixes, on by default, tested but not yet used in
+  performance).  The first clock after a MIDI Start is now the downbeat,
+  as the MIDI spec has it, instead of the Start itself, so the bars fall
+  on the master's bar lines instead of a tick early.  A bar mark that
+  arrives at the same moment as the Start or another clock -- as happens
+  after an xrun -- is no longer erased, so a waiting recording no longer
+  starts a bar late.  And the tempo is right from the first beat after a
+  Start, so "auto 8th" no longer doubles Eighths/Cycle there.  See `MIDI
+  Clock Sync Fixes`_.
+
 - **Internal sync no longer drops a boundary**
   (``INTERNAL_SYNC_BOUNDARY_PULSE_FIX`` in ``engine.cpp``, on by default).
   With the Internal sync source, stock 1.7.9 lost a cycle boundary that
@@ -1109,14 +1120,17 @@ SooperLooper gets two JACK MIDI ports:
 position within the current audio buffer.  SooperLooper splits the buffer
 there, running the audio up to that point first, so the command takes
 effect at that exact sample.  Commands over OSC or ALSA MIDI carry no
-position and take effect at the start of a buffer, so JACK MIDI commands
-are timed more precisely.
+position: SooperLooper stamps each with the time it arrives and places it
+at the same point in the next buffer, so it takes effect about one buffer
+later, plus any delay in getting there.  Measured over OSC at 256 frames,
+a command took effect 312 to 319 samples after it was sent.  JACK MIDI
+commands are timed more precisely.
 
 **MIDI clock.**  Clock sent to ``midi_in`` is counted and sets the tempo,
 as clock through ALSA does.  (Until a fix in this fork, clock on
-``midi_in`` never set the tempo: those events carried no timestamp.)  With
-MIDI clock sync, turn off "auto 8th"; see `Known Issues and Future
-Work`_.
+``midi_in`` never set the tempo: those events carried no timestamp.)  Bars
+are counted from the first clock after a MIDI Start; see `MIDI Clock Sync
+Fixes`_.
 
 How this is done inside the engine, including how it interacts with
 SooperLooper's trigger latency setting, is in `JACK MIDI Input:
@@ -1274,6 +1288,52 @@ JACK needs ``ALB_JACK_BEAT_TRACKING`` (the default).
 **On by default.**  It is tested -- unit tests, and probes with JACK and
 with a scripted MIDI clock -- but not yet tried live.  Without it, the
 workaround is to relocate the transport to its start with the change.
+
+MIDI Clock Sync Fixes
+~~~~~~~~~~~~~~~~~~~~~
+
+With the sync source set to MIDI clock, SooperLooper counts the master's
+clocks (24 to a quarter note) from the last MIDI Start, and each cycle is
+Eighths/Cycle x 12 of them.  Three stock bugs in that counting are fixed.
+None of them touches JACK or Internal sync.
+
+**Bars on the downbeat** (``ALB_MIDI_CLOCK_DOWNBEAT_FIX``).  In the MIDI
+spec, the first clock after a Start is the downbeat, song position 0.
+Stock SooperLooper marks a cycle boundary at the Start itself and counts
+that first clock as clock 1, so every later boundary falls on the clock
+before the master's bar line: 20.8 ms early at 120 BPM.  The first cycle
+after a Start is a clock short, and with ``use_midi_start`` the loops
+restart at the Start, a clock away from the boundaries they were recorded
+on.  Now the first clock after a Start is clock 0: it carries the first
+boundary and the ``use_midi_start`` restart, and only clocks mark
+boundaries.  A master that sends its first clock a little after the Start
+now gets its bars from that clock, not from the Start.
+
+**A boundary at the same moment as another event is kept**
+(``ALB_MIDI_SYNC_SAME_FRAME_FIX``).  A clock at the same position in the
+audio buffer as the event before it -- a clock sent together with its
+Start, or clocks bunched into one buffer after an xrun -- made the
+boundary just marked there disappear.  A recording waiting for that
+boundary started a cycle late: in tests, a recording armed before the
+Start came out one bar long instead of two, and started a bar late.
+
+**The tempo is right after a Start** (``ALB_MIDI_TEMPO_START_FIX``).  The
+tempo is averaged over four beats, and stock started that average at
+zero, so the tempo read 30, 60, 90, and then 120 BPM over the first beats.
+It also measured the first beat after a Stop from a zeroed time stamp, and
+the first beat after a Start from the beat before it, and counted Start
+and Stop messages as beats.  With "auto 8th" (``smart_eighths``, on by
+default), which doubles Eighths/Cycle whenever the tempo is under 60, the
+low readings doubled it -- in tests from 8 to 32 after a Start -- and it
+stayed doubled.  Now only clocks are timed, the first beat after a Start
+or Stop only sets the reference, and the first tempo measured fills the
+whole average.
+
+**Tested, not yet used in performance.**  All three are on by default.
+They were tested with a scripted MIDI clock on a dummy JACK server --
+recordings armed before a Start, a Stop and restart in mid-song with
+``use_midi_start``, "auto 8th" on, and clocks bunched as after an xrun --
+but have not been played live.
 
 New Tool: ``slbigstate``
 --------------------------
@@ -1632,8 +1692,9 @@ files they primarily affect: ``ALB_JACK_BBT_TRACKING`` in
 multiple translation units,
 and ``ALB_SYNC_PULSE_LOG`` in ``engine.hpp``, for the same reason (it adds
 a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
-``ALB_RT_SAFE_COND_SIGNAL`` and ``ALB_MIDI_SYNC_CLEAR_FIX`` are local to
-``engine.cpp``.
+``ALB_RT_SAFE_COND_SIGNAL``, ``ALB_MIDI_SYNC_CLEAR_FIX``,
+``ALB_MIDI_CLOCK_DOWNBEAT_FIX``, ``ALB_MIDI_SYNC_SAME_FRAME_FIX``, and
+``ALB_MIDI_TEMPO_START_FIX`` are local to ``engine.cpp``.
 
 .. list-table::
    :header-rows: 1
@@ -1969,6 +2030,29 @@ a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
        linger and make a waiting recording start at once.  A stock bug
        fix.  **When not defined:** stock behavior -- cleared only up to
        boundary ticks.
+   * - ``ALB_MIDI_CLOCK_DOWNBEAT_FIX``
+     - ``engine.cpp``
+     - defined
+     - **When defined (default):** with MIDI clock sync, the first clock
+       after a Start is clock 0 and carries the first boundary and the
+       ``use_midi_start`` restart; only clocks mark boundaries.  A stock bug
+       fix.  **When not defined:** stock behavior -- a boundary at the
+       Start, and the boundaries after it a clock early.
+   * - ``ALB_MIDI_SYNC_SAME_FRAME_FIX``
+     - ``engine.cpp``
+     - defined
+     - **When defined (default):** with MIDI clock sync, an event at the
+       same buffer position as the one before it no longer erases a
+       boundary marked there.  A stock bug fix.  **When not defined:**
+       stock behavior.
+   * - ``ALB_MIDI_TEMPO_START_FIX``
+     - ``engine.cpp``
+     - defined
+     - **When defined (default):** with MIDI clock sync, only clocks are
+       timed, the first beat after a Start or Stop only sets the reference,
+       and the first tempo measured fills the four-beat average.  A stock
+       bug fix.  **When not defined:** stock behavior -- the tempo starts
+       low after a Start, and "auto 8th" can double Eighths/Cycle.
    * - ``ALB_TEMPO_ONLY_WHEN_ROLLING``
      - ``engine.cpp``
      - defined
@@ -2270,6 +2354,21 @@ The same branch (``ALB_MIDI_SYNC_CLEAR_FIX``) now clears the sync buffer up
 to every clock event.  Stock cleared it only up to boundary ticks, so a
 boundary mark written early in one buffer could survive into later ones
 and read as a pulse in every buffer.
+
+The three `MIDI Clock Sync Fixes`_ are in the same branch.  For the
+downbeat, a Start sets ``_midi_downbeat_pending``, and the next clock
+clears it instead of incrementing ``_midi_ticks``, so it is clock 0; the
+``use_midi_start`` trigger moved from the Start to that clock, and the
+boundary test runs only for clock events.  For the same-position case, the
+count of buffer samples to clear before an event, ``doframes``, was
+``fragpos - usedframes``, unsigned: for an event at or before
+``usedframes`` it wrapped, ``usedframes`` moved back, and the clear at the
+end of the buffer erased the boundary just marked.  Now ``doframes`` is 0
+there, and a boundary marked behind ``usedframes`` does not move it.  For
+the tempo, Start and Stop zero ``_prev_beatstamp`` and set
+``_midi_tempo_seed``; a quarter-note clock with a zero stamp only sets it,
+and the next measurement calls ``reset_avg_tempo()`` with its tempo instead
+of ``avg_tempo()``.
 
 JackSync Beat Tracking: Implementation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -3119,9 +3218,18 @@ Known Issues and Future Work
 
 -  **Smart eighths and MIDI clock (stock behavior).**  The "auto 8th"
    option, on by default, doubles Eighths/Cycle whenever the tempo is
-   below 60, and the tempo measured from MIDI clock starts low for a few
-   beats after every Start.  Eighths/Cycle can then double, once or more,
-   and stays doubled.  With MIDI clock sync, turn "auto 8th" off.
+   below 60.  In stock, the tempo measured from MIDI clock starts low for
+   a few beats after every Start, so Eighths/Cycle could double there and
+   stay doubled; ``ALB_MIDI_TEMPO_START_FIX`` fixes that (see `MIDI Clock
+   Sync Fixes`_).  A master really playing under 60 BPM still doubles it,
+   as designed; turn "auto 8th" off for that.
+
+-  **MIDI Continue counts as a Start (stock behavior).**  A Continue
+   resets the clock count to zero, so the bars are counted from wherever
+   the master continued, and with ``use_midi_start`` the loops restart
+   from the top, although a master continuing from where it stopped
+   keeps its bars where they were.  Song Position Pointer, which a master
+   sends to say where it will continue from, is ignored.
 
 -  **Loops drift off Hydrogen after it skips a processing cycle.**  After
    a tempo change while the transport rolls, Hydrogen's beat no longer

@@ -281,6 +281,42 @@ static void warn_if_history_short (AudioDriver * driver)
 #define ALB_MIDI_SYNC_CLEAR_FIX
 //------ albEnd ----------------------------------
 
+//------ albBegin ----------------------------------
+// Three stock bug fixes in generate_sync()'s MidiClockSync branch.  None
+// touches the other sync sources.
+//
+// ALB_MIDI_CLOCK_DOWNBEAT_FIX: in the MIDI spec the first clock after a
+// Start is the downbeat, song position 0.  Stock marks a cycle boundary at
+// the Start itself and counts that first clock as tick 1, so every later
+// boundary falls on the tick before the master's bar line (20.8 ms early
+// at 120 BPM), and the first cycle after a Start is a tick short.  With
+// use_midi_start, the loops restart at the Start, a tick away from the
+// boundaries they were recorded on.  Now the first clock after a Start is
+// tick 0, it carries the first boundary and the use_midi_start trigger,
+// and only clocks mark boundaries.
+//
+// ALB_MIDI_SYNC_SAME_FRAME_FIX: an event at the same offset as the one
+// before it (a clock sent with its Start, or clocks bunched into one
+// buffer after an xrun) made the cleared-up-to offset wrap backwards, and
+// the end-of-buffer clear then erased a boundary just marked there: a
+// waiting record started a cycle late.  Now the offset never moves back.
+//
+// ALB_MIDI_TEMPO_START_FIX: stock measured a tempo on the first quarter
+// after a Stop from a zeroed time stamp (a near-zero tempo), and across a
+// Start from the last quarter before it; Stop and Start events counted as
+// quarter ticks; and the four-beat average starts full of zeros, so the
+// tempo climbed 30, 60, 90, 120 after the clock started.  With
+// smart_eighths (on by default) a tempo under 60 doubles Eighths/Cycle:
+// measured, 8 became 32 after a Start.  Now only clocks are measured, the
+// first quarter after a Start or Stop only sets the reference, and the
+// first tempo measured after it fills the whole average.
+//
+// WHEN DEFINED (default): fixed.  WHEN NOT DEFINED: stock behaviour.
+#define ALB_MIDI_CLOCK_DOWNBEAT_FIX
+#define ALB_MIDI_SYNC_SAME_FRAME_FIX
+#define ALB_MIDI_TEMPO_START_FIX
+//------ albEnd ----------------------------------
+
 #define MAX_EVENTS 1024
 #define MAX_SYNC_EVENTS 1024
 #ifdef ALB_SYNC_PULSE_LOG
@@ -3372,7 +3408,17 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 					//	continue;
 				}
 				
+				//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_SYNC_SAME_FRAME_FIX
+				// An event at or before the cleared-up-to offset adds
+				// nothing (stock wrapped here and moved it back).
+				doframes = (fragpos > usedframes) ? fragpos - usedframes : 0;
+#else
+				//------ albEnd ----------------------------------
 				doframes = fragpos - usedframes;
+				//------ albBegin ----------------------------------
+#endif
+				//------ albEnd ----------------------------------
 
 				//------ albBegin ----------------------------------
 				// ALB_MIDI_SYNC_CLEAR_FIX (top of file): clear up to every
@@ -3388,10 +3434,43 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 				
 				// handle special global RT events
 				if (evt->Control == Event::MidiTick) {
+					//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_CLOCK_DOWNBEAT_FIX
+					// The first clock after a Start is tick 0, and
+					// does what stock did at the Start.
+					if (_midi_downbeat_pending) {
+						_midi_downbeat_pending = false;
+						if (_use_sync_start) {
+							// trigger all loops right now
+							evt->Type = Event::type_cmd_hit;
+							evt->Command = Event::TRIGGER;
+							for (Instances::iterator i = _rt_instances.begin(); i != _rt_instances.end(); ++i) {
+								(*i)->do_event(evt);
+								(*i)->run (0, 0);
+							}
+						}
+					}
+					else {
+						_midi_ticks++;
+					}
+#else
+					//------ albEnd ----------------------------------
 					_midi_ticks++;
+					//------ albBegin ----------------------------------
+#endif
+					//------ albEnd ----------------------------------
 				}
 				else if (evt->Control == Event::MidiStart) {
 					_midi_ticks = 0;
+					//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_TEMPO_START_FIX
+					_prev_beatstamp = 0;
+					_midi_tempo_seed = true;
+#endif
+#ifdef ALB_MIDI_CLOCK_DOWNBEAT_FIX
+					_midi_downbeat_pending = true;
+#endif
+					//------ albEnd ----------------------------------
 					//------ albBegin ----------------------------------
 					// ALB_CYCLE_CHANGE_REANCHOR: a Start/Continue counts
 					// cycles from here again, as before.
@@ -3401,6 +3480,9 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 					//------ albEnd ----------------------------------
 					//cerr << "got start at " << fragpos << endl;
 					//calculate_midi_tick();
+					//------ albBegin ----------------------------------
+#ifndef ALB_MIDI_CLOCK_DOWNBEAT_FIX
+					//------ albEnd ----------------------------------
 					if (_use_sync_start) {
 						// trigger all loops right now
 						evt->Type = Event::type_cmd_hit;
@@ -3410,11 +3492,19 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 							(*i)->run (0, 0);
 						}
 					}
+					//------ albBegin ----------------------------------
+#endif
+					//------ albEnd ----------------------------------
 				}
 				else if (evt->Control == Event::MidiStop) {
 					// stop playing?
 					//cerr << "got stop at " << fragpos << endl;
 					_prev_beatstamp = 0;
+					//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_TEMPO_START_FIX
+					_midi_tempo_seed = true;
+#endif
+					//------ albEnd ----------------------------------
 					if (_use_sync_stop) {
 						// pause all loops right now
 						evt->Type = Event::type_cmd_hit;
@@ -3426,7 +3516,21 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 					}
 				}
 
+				//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_TEMPO_START_FIX
+				const bool quarter_tick = (evt->Control == Event::MidiTick) && (_midi_ticks % 24) == 0;
+				if (quarter_tick && _prev_beatstamp == 0) {
+					// first quarter after a Start or Stop: the reference only
+					_quarter_counter = - ((double)usedframes);
+					_prev_beatstamp = timestamp;
+				}
+				else if (quarter_tick && TEMPO_DIFF(timestamp,_prev_beatstamp)) {
+#else
+				//------ albEnd ----------------------------------
 				if ((_midi_ticks % 24) == 0 && TEMPO_DIFF(timestamp,_prev_beatstamp)) {
+				//------ albBegin ----------------------------------
+#endif
+				//------ albEnd ----------------------------------
 					// every quarter note
 					hit_at = (int) fragpos;
 					//double tcount = _quarter_counter + (double) fragpos;
@@ -3434,6 +3538,18 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 					// calc new tempo
 					//double ntempo = (_driver->get_samplerate() * 60.0 / tcount);
 					double ntempo = 60 / (timestamp - _prev_beatstamp);
+					//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_TEMPO_START_FIX
+					// The first quarter measured after a Start or Stop (or
+					// since the engine started) fills the whole average,
+					// instead of being averaged with zeros or the old tempo.
+					if (_midi_tempo_seed) {
+						reset_avg_tempo(ntempo);
+						_midi_tempo_seed = false;
+					}
+					else
+#endif
+					//------ albEnd ----------------------------------
 					ntempo = avg_tempo(ntempo);
 
 					if (TEMPO_DIFF(ntempo, _tempo)) {
@@ -3457,10 +3573,17 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 				//------ albBegin ----------------------------------
 				// ALB_CYCLE_CHANGE_REANCHOR: count from the grid's origin
 				// (signed: the origin can be just ahead of the count).
-#ifdef ALB_CYCLE_CHANGE_REANCHOR
-				if ((((long) _midi_ticks - _midi_tick_origin) % (long) _midi_loop_tick) == 0) {
+#ifdef ALB_MIDI_CLOCK_DOWNBEAT_FIX
+				// ALB_MIDI_CLOCK_DOWNBEAT_FIX: only a clock marks a
+				// boundary (stock: any event, the Start included).
+				const bool boundary_event = (evt->Control == Event::MidiTick);
 #else
-				if ((_midi_ticks % _midi_loop_tick) == 0) {
+				const bool boundary_event = true;
+#endif
+#ifdef ALB_CYCLE_CHANGE_REANCHOR
+				if (boundary_event && (((long) _midi_ticks - _midi_tick_origin) % (long) _midi_loop_tick) == 0) {
+#else
+				if (boundary_event && (_midi_ticks % _midi_loop_tick) == 0) {
 #endif
 				//------ albEnd ----------------------------------
 					//cerr << "GOT SYNC TICK at " << fragpos << endl;
@@ -3471,7 +3594,18 @@ Engine::generate_sync (nframes_t offset, nframes_t nframes)
 					// mark it high
 					_internal_sync_buf[fragpos] = 2.0f;
 
+					//------ albBegin ----------------------------------
+#ifdef ALB_MIDI_SYNC_SAME_FRAME_FIX
+					// A mark behind the cleared-up-to offset is already
+					// counted (and safe from the final clear).
+					if (fragpos >= usedframes)
+						doframes += 1;
+#else
+					//------ albEnd ----------------------------------
 					doframes += 1;
+					//------ albBegin ----------------------------------
+#endif
+					//------ albEnd ----------------------------------
 					
 					//_midi_ticks = 0;
 				}

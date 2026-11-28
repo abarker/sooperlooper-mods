@@ -483,6 +483,14 @@ class Engine
 	
 	unsigned int _midi_ticks;     // counts ticks as they're coming in
 	unsigned int _midi_loop_tick; // tick number to loop (sync) on
+	//------ albBegin ----------------------------------
+	// ALB_MIDI_CLOCK_DOWNBEAT_FIX (engine.cpp): a Start arrived, and the
+	// next clock is tick 0.  RT thread only.
+	bool _midi_downbeat_pending = false;
+	// ALB_MIDI_TEMPO_START_FIX (engine.cpp): the next tempo measured fills
+	// the whole average.  RT thread only.
+	bool _midi_tempo_seed = true;
+	//------ albEnd ----------------------------------
 
 	nframes_t _running_frames;
 	//------ albBegin ----------------------------------
