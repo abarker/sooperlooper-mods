@@ -929,6 +929,19 @@ any other program over OSC.  Set it for your pedal.  Commands from slgui
 and over OSC take a different time to arrive, so a recording started
 from slgui lands a little off; for mouse clicks that rarely matters.
 
+**If you play from OSC.**  If your pedals or controllers reach
+SooperLooper through a program that sends OSC, set the trigger latency
+for that path instead.  SooperLooper applies an OSC command one period
+after it arrives, plus about a millisecond, so set it to one period plus
+the sending program's own delay from the press.  Autoset's value is close
+when that program is fast and its input latency reads correctly; when it
+reads 0 it sets exactly one period, and recordings start and end the
+program's delay after your presses.  ``sllatency --trigger`` measures
+only MIDI into ``sooperlooper:midi_in``, so check an OSC setup by ear, or
+record with Sync off, starting the recording with a press that also
+makes a sharp sound into a mic, and see how far the sound lands from the
+loop's start.
+
 ``sllatency`` shows the current value when it starts.  The period is
 **Frames/Period** in QjackCtl's setup dialog; ``jack_bufsize`` also prints
 it.  If commands go through the remapper without ``--jack-rt``, add one
