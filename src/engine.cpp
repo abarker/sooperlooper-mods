@@ -2504,6 +2504,14 @@ Engine::mainloop()
 				    && !(level == last_level[n] && tnow - last_time[n] < 2.0)) {
 					last_level[n] = level;
 					last_time[n] = tnow;
+					// Time of day, to match the warning against other logs.
+					char hms[16] = "";
+					struct tm tmv;
+					time_t secs = tv.tv_sec;
+					if (localtime_r (&secs, &tmv)) {
+						strftime (hms, sizeof(hms), "%H:%M:%S", &tmv);
+					}
+					cerr << "[" << hms << "] ";
 					if (level == 2) {
 						cerr << "SooperLooper WARNING: loop " << n + 1
 						     << " reached the end of its loop memory (" << mem

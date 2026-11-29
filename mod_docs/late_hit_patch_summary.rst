@@ -417,9 +417,9 @@ item links to its full description.
 
 - **Low loop memory warning.**  When a recording (or a multiply or
   insert) takes a loop past three quarters of its loop memory, the engine
-  prints a warning on its terminal, and slgui shows "memory low" in red in
-  the loop's time panel, where "waiting for sync" appears, until the loop
-  stops growing.  If a recording reaches the end of memory, the engine
+  prints a warning on its terminal, starting with the time of day, and
+  slgui shows "memory low" in red in the loop's time panel, where
+  "waiting for sync" appears, until the loop stops growing.  If a recording reaches the end of memory, the engine
   prints that the recording was cut there.  A later recording that gets
   that far warns again.
 
