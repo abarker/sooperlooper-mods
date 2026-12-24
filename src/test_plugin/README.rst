@@ -344,6 +344,13 @@ testdef_own_sync_stereo.py
     threshold that the second channel's input never passes
     (TestLooper.others_input_scale): it must start with channel 0.
 
+testdef_overdub_while_waiting.py
+    Tests for NO_LOOP_PULSE_FIX: Overdub, Replace, or Substitute pressed
+    while a stereo loop's first take waits for the beat starts neither
+    channel; with no loop those, Multiply, and Insert send no pulse; and
+    on a loop Overdub and Replace still send theirs.  The test places
+    every beat itself.
+
 testdef_signed_sync_pos.py
     Tests for SIGNED_SYNC_POS_FIX: with Sync off, a Rel Sync loop whose
     sync position is negative (an early start pressed just after a pulse)

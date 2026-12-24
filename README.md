@@ -82,6 +82,8 @@ starts and stops, for driving external hardware.  No ALSA bridge or
   differ.
 - Record over a playing loop fades the loop out instead of cutting it off
   with a click, and with Sync on the loop plays on until the take starts.
+- Overdub pressed while a stereo loop's first take waits for the beat no
+  longer starts the right channel ahead of the left.
 - Rel Sync recordings come out the right length after Sync or the sync
   source or Quantize changes, and restart in time.  Internal sync no longer drops a
   cycle boundary, and MIDI clock sync no longer starts a synced recording

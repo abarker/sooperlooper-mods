@@ -173,8 +173,10 @@ class OwnSyncThresholdTestCase(OwnSyncStereoTestCase):
         self.wait_buffers(2)
         self.looper.split_blocks = 0
 
-    def threshold_take(self, end):
+    def threshold_take(self, end, press_while_waiting=None):
         self.press("RECORD", 0.2)
+        if press_while_waiting:
+            self.press(press_while_waiting, 0.2)
         self.assertEqual(self.channel_states(),
                          [test_engine.LooperStateWaitStart] * 2)
         self.looper.input_inject_value = self.LOUD
@@ -200,6 +202,14 @@ class OwnSyncThresholdMixin:
         for command in ("TRIGGER", "MUTE", "MUTE_TRIGGER", "ONESHOT"):
             self.press(command, 0.25)
             self.assertChannelsAlike(f"{command} after a threshold take")
+
+    def testCommandsWhileWaiting(self):
+        # With nothing there to work on (NO_LOOP_PULSE_FIX, plugin.cc).
+        for command in ("OVERDUB", "MULTIPLY", "INSERT", "REPLACE", "SUBSTITUTE"):
+            with self.subTest(command=command):
+                self.threshold_take("RECORD", press_while_waiting=command)
+                self.assertChannelsAlike(f"{command} while a threshold take waits")
+            self.clear()
 
 
 class TestOwnSyncThresholdEqual(OwnSyncThresholdMixin, OwnSyncThresholdTestCase):

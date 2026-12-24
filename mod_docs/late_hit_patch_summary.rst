@@ -377,6 +377,16 @@ item links to its full description.
   the fade length as the take starts.  A muted loop stays silent.  With
   a threshold set, the loop plays until the input crosses it.
 
+- **Overdub before the first take has started leaves the take alone**
+  (``NO_LOOP_PULSE_FIX``, on by default).  In stock 1.7.9, with Sync on
+  and no loop yet, Overdub pressed while the first take waited for the
+  beat started the right channel of a stereo loop at once, and the left
+  one on the beat: two lengths, drifting apart.  Replace and Substitute
+  could do the same.  With Sync off, Overdub and Replace also started
+  other loops that waited for this one, and Multiply, Insert, and those
+  three the right channel of a take that waited for the trigger
+  threshold.  Now a command with no loop to work on starts nothing.
+
 - **Autoset's trigger latency follows the input latency**
   (``AUTOSET_TL_FROM_INPUT``, on by default).  In stock 1.7.9, autoset
   sets the trigger latency to one period whatever input latency it
@@ -1939,6 +1949,13 @@ a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
        while a loop is heard keeps the loop playing until the take
        starts, then fades it out over ``fade_samples``, instead of
        cutting it off at the press.  Set to 0 for stock.
+   * - ``NO_LOOP_PULSE_FIX``
+     - ``plugin.cc``
+     - ``1``
+     - When 1 (default), a stock 1.7.9 bug fix is active: Overdub,
+       Multiply, Insert, Replace, and Substitute send their pulse to the
+       loop's other channels, and to loops synced to this one, only when
+       there is a loop to work on.  Set to 0 for stock.
    * - ``AUTOSET_TL_FROM_INPUT``
      - ``looper.cpp``
      - ``1``

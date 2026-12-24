@@ -734,6 +734,28 @@ unsigned long sl_input_history_samples(unsigned long sample_rate)
 //------ albEnd ----------------------------------
 
 //------ albBegin ----------------------------------
+// NO_LOOP_PULSE_FIX: compile-time safety switch for a STOCK bug (not one
+// this fork introduced).
+//
+// Overdub, Multiply, Insert, Replace, and Substitute that act at once send
+// a pulse on the sync output, for what follows this loop: its other
+// channels, and loops that sync to it.  Stock sends it even when there is
+// no loop, so that nothing starts here.  With Sync on, no loop yet, and a
+// take waiting for the beat, the other channel of a stereo loop took the
+// pulse for the beat: it started recording at the press (of Overdub, or of
+// Replace or Substitute, each with its quant box off), and channel 0 on
+// the beat.  Two lengths, drifting apart.  With Sync off, Overdub and
+// Replace also started other loops that waited for this one.  And in a loop
+// that is its own sync source, all five started the other channels of a
+// take that waited for the trigger threshold.
+//
+// The fix: send it only when the command had a loop to start on.
+// Tests: test_plugin/testdef_overdub_while_waiting.py.
+// Set to 0 to revert to the stock (buggy) behaviour.
+#define NO_LOOP_PULSE_FIX 1
+//------ albEnd ----------------------------------
+
+//------ albBegin ----------------------------------
 // SYNCWDEBUG: master switch for ALL debug output in this file.
 // When defined:
 //   - a sentinel file is written at binary-load time.
@@ -4973,6 +4995,12 @@ runSooperLooper(LADSPA_Handle Instance,
 					   srcloop = NULL;
 			   }
 			   // then send out a sync here for any slaves
+			   //------ albBegin ----------------------------------
+			   // Stock: always, also with no loop to overdub.
+#if NO_LOOP_PULSE_FIX
+			   if (loop)
+#endif
+			   //------ albEnd ----------------------------------
 			   pfSyncOutput[0] = 1.0f;
 		   }
 		   else {
@@ -5191,6 +5219,12 @@ runSooperLooper(LADSPA_Handle Instance,
 			      }
 
 			      // then send out a sync here for any slaves
+			      //------ albBegin ----------------------------------
+			      // Stock: always, also with no loop.
+#if NO_LOOP_PULSE_FIX
+			      if (loop)
+#endif
+			      //------ albEnd ----------------------------------
 			      pfSyncOutput[0] = 1.0f;
 		      } else {
 			      if (pLS->state == STATE_RECORD) {
@@ -5295,6 +5329,12 @@ runSooperLooper(LADSPA_Handle Instance,
 
 			      }
 			      // then send out a sync here for any slaves
+			      //------ albBegin ----------------------------------
+			      // Stock: always, also with no loop.
+#if NO_LOOP_PULSE_FIX
+			      if (loop)
+#endif
+			      //------ albEnd ----------------------------------
 			      pfSyncOutput[0] = 1.0f;
 		      } else {
 			      if (pLS->state == STATE_RECORD) {
@@ -5413,6 +5453,12 @@ runSooperLooper(LADSPA_Handle Instance,
 			      }
 
 			      // then send out a sync here for any slaves
+			      //------ albBegin ----------------------------------
+			      // Stock: always, also with no loop.
+#if NO_LOOP_PULSE_FIX
+			      if (loop)
+#endif
+			      //------ albEnd ----------------------------------
 			      pfSyncOutput[0] = 1.0f;
 		      }
 		      else {
@@ -5527,6 +5573,12 @@ runSooperLooper(LADSPA_Handle Instance,
 
 			      if (fQuantizeMode == QUANT_OFF) {
 				      // then send out a sync here for any slaves
+				      //------ albBegin ----------------------------------
+				      // Stock: always, also with no loop.
+#if NO_LOOP_PULSE_FIX
+				      if (loop)
+#endif
+				      //------ albEnd ----------------------------------
 				      pfSyncOutput[0] = 1.0f;
 			      }
 		      }
