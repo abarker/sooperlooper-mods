@@ -176,6 +176,25 @@ class TestLooper
 
 	void reset_output_stats();
 
+	/* The loop is its own sync source, as with "Sync to Loop N" and this
+	 * being loop N (the engine's default for loop 1).  As Looper::run():
+	 * every channel runs with Sync off, channel 0's sync input carries
+	 * nothing, and the others are marked as following it.  sync_clock
+	 * still runs, for request_at_clock. */
+	bool  own_sync;
+	/* Blocks after which the channels were not alike (state, loop length,
+	 * position, sync position, or, with others_input_scale 1, any sample
+	 * of the loop), since a test last set it to 0. */
+	unsigned long split_blocks;
+	/* The other channels' input is channel 0's times this (default 1):
+	 * lower, only channel 0 passes a trigger threshold. */
+	float others_input_scale;
+	/* The pulses of 1.0 in channel 0's sync output, which mark a command's
+	 * edge (the syncout_* ones above are the boundaries, > 1.5): how many
+	 * so far, and the input_clock frame of the last. */
+	unsigned long syncout_edge_count;
+	unsigned long long syncout_edge_frame;
+
 	/* Channel 0's output, the last OUT_RING frames: get_output_at(f) is
 	 * the sample at input_clock frame f, while f is that recent. */
 	enum { OUT_RING = 1 << 18 };

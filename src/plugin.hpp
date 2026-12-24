@@ -632,6 +632,22 @@ typedef struct {
 	// risk.  calloc() zeroes the struct so default is false;
 	// activateSooperLooper() also sets it explicitly for clarity.
 	bool bLateHitBypassed;
+
+	// Own sync fix (set by Looper::run() with bLateHitBypassed, to the same
+	// value): this is one of the other channels (index > 0) of a loop that
+	// is its own sync source.  Stock runs channel 0 with Sync off there and
+	// the others with Sync on, waiting for the pulses channel 0 sends when
+	// it starts, stops, or restarts.  But TRIGGER_LATENCY_ALL_EDGES and
+	// FREE_PREROLL place those edges on the press, before the command or
+	// after it, and a pulse cannot say how far: the others missed the start
+	// of an early take (they recorded the pass after it), and restarted at
+	// another position.
+	//
+	// Now they run with Sync off too, so every channel does the same on the
+	// same sample, as already with another sync source and Sync off.  Only
+	// the start of a take that waits for the trigger threshold depends on a
+	// channel's own input: there they still wait for channel 0's pulse.
+	bool bFollowsChannel0;
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------

@@ -67,6 +67,11 @@ TestLooper::TestLooper (jack_client_t* j, unsigned int index, unsigned int chan_
 	out_first           = 0.0f;
 	out_first_frame     = 0;
 	syncout_count       = 0;
+	own_sync            = false;
+	split_blocks        = 0;
+	others_input_scale  = 1.0f;
+	syncout_edge_count  = 0;
+	syncout_edge_frame  = 0;
 	reset_output_stats();
 	//------ albEnd ----------------------------------
 	_input_ports = 0;
@@ -324,6 +329,19 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 	/* As Looper::run(): the other channels' Sync port follows channel 0's
 	 * (with Rel Sync, channel 0's port is already 2). */
 	_slave_sync_port = ports[Sync];
+	/* A loop that is its own sync source, also as there.  (Sync is put back
+	 * below only then: tests set it from another thread, and a value set
+	 * during this block would be lost.) */
+	const bool ownsync = own_sync;
+	const LADSPA_Data oldsync = ports[Sync];
+	if (ownsync) {
+		ports[Sync] = 0.0f;
+		_slave_sync_port = 0.0f;
+	}
+	for (unsigned int i = 0; i < _chan_count; ++i) {
+		((SooperLooperI *) _instances[i])->bLateHitBypassed = ownsync && i > 0;
+		((SooperLooperI *) _instances[i])->bFollowsChannel0 = ownsync && i > 0;
+	}
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------
@@ -366,6 +384,9 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
             ? (float) ((input_clock + i) & 0xFFFFF) / 1048576.0f
             : input_inject_value;
     }
+    LADSPA_Data others_buf[nframes];
+    for (int i = 0; i < nframes; ++i)
+        others_buf[i] = test_buf[i] * others_input_scale;
     //------ albEnd ----------------------------------
     //test_buf = (LADSPA_Data *) jack_port_get_buffer(_input_ports[0], nframes);
 
@@ -387,7 +408,11 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 		LADSPA_Data * out_buf =
 			(LADSPA_Data*) jack_port_get_buffer (_output_ports[i], nframes) + offset;
 
-		descriptor->connect_port (_instances[i], AudioInputPort, test_buf);
+		//------ albBegin ----------------------------------
+		// Was: test_buf for every channel.
+		descriptor->connect_port (_instances[i], AudioInputPort,
+		                          i == 0 ? test_buf : others_buf);
+		//------ albEnd ----------------------------------
 		descriptor->connect_port (_instances[i], AudioOutputPort, out_buf);
 
 
@@ -413,6 +438,8 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 					_our_syncin_buf[n] = (sync_inject_single && n > 0)
 						? 0.0f : sync_inject_value;
 			}
+			if (ownsync && _our_syncin_buf)
+				memset (_our_syncin_buf, 0, sizeof(LADSPA_Data) * _buffersize);
 			//------ albEnd ----------------------------------
 			descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _use_sync_buf + offset);
 			descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _our_syncout_buf + offset);
@@ -453,11 +480,32 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 					_syncout_frames[syncout_count % SYNCOUT_KEEP] = input_clock + n;
 					++syncout_count;
 				}
+				else if (_our_syncout_buf[offset + n] != 0.0f) {
+					syncout_edge_frame = input_clock + n;
+					++syncout_edge_count;
+				}
 			}
 		}
 		//------ albEnd ----------------------------------
 	}
 	//------ albBegin ----------------------------------
+	if (ownsync) ports[Sync] = oldsync;
+	if (_chan_count > 1) {
+		const SooperLooperI * a = (SooperLooperI *) _instances[0];
+		const SooperLooperI * b = (SooperLooperI *) _instances[1];
+		const LoopChunk * la = a->headLoopChunk;
+		const LoopChunk * lb = b->headLoopChunk;
+		bool alike = a->state == b->state && !la == !lb
+			&& (!la || (la->lLoopLength == lb->lLoopLength
+				    && la->dCurrPos == lb->dCurrPos
+				    && la->lSyncPos == lb->lSyncPos));
+		if (la && others_input_scale == 1.0f) {
+			for (unsigned long n = 0; alike && n < la->lLoopLength; ++n)
+				alike = a->pSampleBuf[(la->lLoopStart + n) & a->lBufferSizeMask]
+					== b->pSampleBuf[(lb->lLoopStart + n) & b->lBufferSizeMask];
+		}
+		if (!alike) ++split_blocks;
+	}
 	input_clock += nframes;
 	//------ albEnd ----------------------------------
 }

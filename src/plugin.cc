@@ -2089,6 +2089,7 @@ activateSooperLooper(LADSPA_Handle Instance) {
   pLS->bSyncPulseReceived = false;
   pLS->lLastSyncPeriodSamples = ULONG_MAX; // sentinel: no period measured yet
   pLS->bLateHitBypassed = false;           // C2 fix: set each buffer by Looper::run()
+  pLS->bFollowsChannel0 = false;           // Own sync fix: as above
   // Initialise as "already on" so the very first run() call after
   // instantiation never sees a spurious off->on transition (harmless
   // either way here, since the three fields above are already fresh,
@@ -6576,16 +6577,24 @@ runSooperLooper(LADSPA_Handle Instance,
 #endif
 	      //------ albEnd ----------------------------------
 	      //------ albBegin ----------------------------------
+	      // Own sync fix (bFollowsChannel0, plugin.hpp): channel 0's input
+	      // alone is held against the threshold; the others start on the
+	      // pulse it sends then.  Stock: fInputSample > fTrigThresh.
+	      const bool overThresh = pLS->bFollowsChannel0
+		      ? (pfSyncInput[lSampleIndex] != 0.0f)
+		      : (fInputSample > fTrigThresh);
+	      //------ albEnd ----------------------------------
+	      //------ albBegin ----------------------------------
 	      // REL_SYNC_STALE_PHASE_FIX: start at once only when the counter
 	      // is known.  The plain-Sync clause leaves Rel Sync out, so an
 	      // unknown one cannot start on a non-cycle value; it waits for the
 	      // counting at the bottom of this loop to see a cycle pulse.
 #if REL_SYNC_STALE_PHASE_FIX
-	      if ((fSyncMode == 0.0f && edgeDue && ((fInputSample > fTrigThresh) || (fTrigThresh==0.0f)))
+	      if ((fSyncMode == 0.0f && edgeDue && (overThresh || (fTrigThresh==0.0f)))
 			  || (fSyncMode == 2.0f && pLS->lSamplesSinceSync < REL_SYNC_PHASE_UNKNOWN) // relative sync offset mode
 			  || (fSyncMode > 0.0f && fSyncMode != 2.0f && pfSyncInput[lSampleIndex] != 0.0f))
 #else
-	      if ((fSyncMode == 0.0f && edgeDue && ((fInputSample > fTrigThresh) || (fTrigThresh==0.0f)))
+	      if ((fSyncMode == 0.0f && edgeDue && (overThresh || (fTrigThresh==0.0f)))
 			  || (fSyncMode == 2.0f) // relative sync offset mode 
 			  || (fSyncMode > 0.0f && pfSyncInput[lSampleIndex] != 0.0f))
 #endif
@@ -6704,6 +6713,13 @@ runSooperLooper(LADSPA_Handle Instance,
 					  loop->lSyncPos = loop->lOrigSyncPos = -(long) loop->lFreePreroll;
 				  pLS->lFreePrerollNext = 0;
 #endif
+				  // Early start fix: STATE_RECORD tells whatever follows
+				  // this loop that a take starts when it records loop
+				  // position 0.  This one is past that already, so a loop
+				  // that syncs to this one never saw it start: send it
+				  // here, on the first sample, as for any other take.
+				  if (fSyncMode == 0.0f && loop->dCurrPos > 0.0)
+					  pfSyncOutput[lSampleIndex] = 1.0f;
 #endif
 #if SYNC_PREROLL
 				  // Plain Sync pre-roll: starting on a boundary pulse.

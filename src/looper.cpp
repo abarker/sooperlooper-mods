@@ -1133,7 +1133,11 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	// ignore sync if we are using our own syncin/outbuf
 	if (_use_sync_buf == _our_syncin_buf || _use_sync_buf == _our_syncout_buf) {
 		ports[Sync] = 0.0f;
-		_slave_sync_port = 1.0f;
+		//------ albBegin ----------------------------------
+		// STOCK: _slave_sync_port = 1.0f;
+		// Own sync fix: see bFollowsChannel0 (plugin.hpp).
+		_slave_sync_port = 0.0f;
+		//------ albEnd ----------------------------------
 	}
 	else if (_relative_sync && ports[Sync] > 0.0f) {
 		// used for recSync relative mode
@@ -1147,7 +1151,7 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	//   }
 	// CHANGE: replaced hardcoded 1.0 with ports[Sync] so the slave
 	// channel mirrors the master's Sync checkbox.  The internal-sync
-	// branch above (own syncin/out buf) still hardcodes 1.0 intentionally.
+	// branch above (own syncin/out buf): see bFollowsChannel0 (plugin.hpp).
 	//
 	// Fix: _slave_sync_port must mirror the per-loop Sync setting
 	// (ports[Sync]) rather than being hardcoded to 1.0.
@@ -1163,9 +1167,6 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	//     loop lengths per channel.
 	//
 	// Fix: use ports[Sync] so the slave mirrors the master exactly.
-	// The internal-sync branch above (own syncin/out buf) intentionally
-	// keeps _slave_sync_port=1 because in that mode channel 0 drives
-	// the sync signal and channel 1 must follow it regardless.
 	//
 	// Set SLAVE_SYNC_PORT_LEGACY_BEHAVIOR to 1 to restore the old
 	// hardcoded 1.0 behavior if regressions appear.
@@ -1186,8 +1187,9 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	// run_loops() is called.  In internal sync mode (this loop uses its
 	// own sync buffers), the master channel (index 0) has fSyncMode=0
 	// (ports[Sync] forced to 0.0f above) and always takes the immediate
-	// start/stop path.  Slave channels (index > 0) have fSyncMode=1
-	// (_slave_sync_port = 1.0f) and the late-hit window check can fire,
+	// start/stop path.  Slave channels (index > 0) had fSyncMode=1
+	// (_slave_sync_port = 1.0f; 0 now, see bFollowsChannel0 in plugin.hpp)
+	// and the late-hit window check could fire,
 	// causing the slave to be backfilled to the previous sync boundary
 	// while the master already started at the press time.  The result is
 	// L/R divergence of up to g_late_hit_window_ms on the stereo pair.
@@ -1215,6 +1217,7 @@ Looper::run (nframes_t offset, nframes_t nframes)
 			SooperLooperI* pLS =
 				static_cast<SooperLooperI*>(_instances[i]);
 			pLS->bLateHitBypassed = inInternalSync && (i > 0);
+			pLS->bFollowsChannel0 = inInternalSync && (i > 0); // Own sync fix
 		}
 	}
 	//------ albEnd ----------------------------------

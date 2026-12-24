@@ -286,7 +286,8 @@ C2: Inter-channel asymmetry in internal sync mode
 
 **Severity**: MEDIUM.  **Live impact**: 2.  **Confidence**: HIGH.
 
-**Status**: ✓ IMPLEMENTED (Option C — late-hit bypass flag).
+**Status**: ✓ IMPLEMENTED (Option C — late-hit bypass flag).  Later
+replaced by Option A: see the note at the end of this item.
 
 **Where**: looper.cpp new BLOCK 5 in ``run()``; plugin.cc BLOCKS 6, 9,
 10, 11; plugin.hpp (new ``bLateHitBypassed`` member).
@@ -349,6 +350,14 @@ has zero JACK regression risk.
 Both channels correct each other's timing issues equally (both
 uncorrected) rather than one being corrected and the other not.  For
 the primary JACK sync workflow this is invisible.
+
+**Later change (Option A after all)**: once a take could start before its
+command (``TRIGGER_LATENCY_ALL_EDGES``, ``FREE_PREROLL``), the pulse no
+longer told the slave when: it recorded the pass after it.  The slave now
+runs with Sync off too; only a take that waits for the trigger threshold
+still starts it by the pulse (``bFollowsChannel0``).  The objection to Option A above was wrong:
+this branch only runs for a loop that is its own sync source, and other
+loops synced to it keep their own Sync setting.
 
 
 

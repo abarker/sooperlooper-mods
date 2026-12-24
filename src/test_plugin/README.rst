@@ -331,6 +331,19 @@ testdef_layer_fades.py
     output back sample by sample (TestLooper.get_output_at): the loop
     plays until the take starts, then fades out within the fade length.
 
+testdef_own_sync_stereo.py
+    Tests for a stereo loop that is its own sync source (Sync To Loop 1
+    on loop 1), run as Looper::run() runs it (TestLooper.own_sync).  Both
+    channels get the same input and must be alike after every block:
+    state, length, position, sync position, and every sample
+    (TestLooper.split_blocks).  Takes ended by every command, restarts,
+    takes over a playing loop and out of an overdub, and quantized
+    commands, with takes that start before, at, and after their command.
+    The take's pulse on the sync output comes on its first sample
+    (syncout_edge_count, syncout_edge_frame).  The same with a trigger
+    threshold that the second channel's input never passes
+    (TestLooper.others_input_scale): it must start with channel 0.
+
 testdef_signed_sync_pos.py
     Tests for SIGNED_SYNC_POS_FIX: with Sync off, a Rel Sync loop whose
     sync position is negative (an early start pressed just after a pulse)

@@ -2461,9 +2461,22 @@ re-check then picks up the real count once the engine answers.
 Late-Hit Correction Robustness
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A slave channel in internal sync mode always uses the stock timing path
-(``bLateHitBypassed``), preventing L/R divergence from independently
-computed *T* values.  Changing the sync source resets the correction's
+The channels of a loop that is its own sync source (Sync To Loop 1 on
+loop 1, the engine's default) all act on the command itself, as with Sync
+off (``bFollowsChannel0`` in ``plugin.hpp``).  In stock 1.7.9 only the
+first does; the others wait for the pulse it sends.  That can't work
+with edges placed on the press (``TRIGGER_LATENCY_ALL_EDGES`` and
+`Free Pre-Roll`_): the pulse doesn't say how long ago the take started, so the
+right channel recorded the pass after it, and restarts were up to the
+latencies' difference apart.  Only a take that waits for the trigger
+threshold still starts the other channels by that pulse: the first
+channel's input decides when.
+
+A take also sends its pulse on its first sample wherever in the loop it
+starts, so that loops synced to this one start with it.  Stock sends it at
+loop position 0, which a take that starts early is already past.
+
+Changing the sync source resets the correction's
 tracked state (``Looper::reset_late_hit_state()`` clears
 ``bSyncPulseReceived``, ``lGlobalSamplesSinceSync``, and
 ``lLastSyncPeriodSamples``), so stale period data from the old source
@@ -2868,9 +2881,9 @@ General Terminology
    * - internal sync mode
      - A configuration where the looper uses its own loop playback as the sync
        source rather than an external clock. In SooperLooper's GUI this corresponds
-       to selecting Loop 1 as the sync source with the sync checkbox on. Late-hit
-       correction is disabled on slave channels in this mode to prevent stereo
-       channel divergence; both channels use the stock timing path instead.
+       to selecting Loop 1 as the sync source, on loop 1. The loop's own
+       commands act at once, on every channel, so there is no late-hit
+       correction. See `Late-Hit Correction Robustness`_.
 
 Constants and Globals (``plugin.cc``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -3263,11 +3276,10 @@ Known Issues and Future Work
    to stock behavior for syncing to a loop).  Live testing has used the JACK
    sync source; MIDI clock and Rel Sync are covered by the regression tests.
 
--  **Internal sync mode:** when SooperLooper drives itself (one loop as the sync source
-   for others), late-hit correction is **disabled on all slave channels**. Both channels
-   of a stereo pair then use the stock timing path and stay in phase with each other.
-   Enabling correction on all channels in this mode would require a broader audit of the
-   state machine; deferred. See ``bLateHitBypassed`` in the Glossary.
+-  **Internal sync mode:** a loop that is its own sync source has no late-hit
+   correction: its commands act at once.  With **playback_sync** on and Quantize
+   on, its channels can still play apart, by up to the difference between
+   the trigger and input latencies (in stock too, by other amounts).
 
 -  **Multiply end:** the late-hit correction is tested on a dummy JACK server,
    together with the ``MULTIPLY_END_FIX`` fix (see `Multiply End
