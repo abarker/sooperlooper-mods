@@ -574,7 +574,8 @@ unsigned long sl_input_history_samples(unsigned long sample_rate)
 // buffer for sync in and out: as its own sync source, and with any source
 // at a rate other than 1, or with stretch or pitch shift.  There it does
 // not re-lock.  With Sync on that buffer holds the source's pulses, and
-// it does.  Two cases are left: with Sync on, a take ended by a late hit
+// it does.  Two cases are left: with Sync on, a take that ends between
+// two pulses (by Trigger or Once, as in stock, or by Record as a late hit)
 // puts its own pulse there too, and the loop is out of place until the
 // source's next one; and with SAME_SYNC_INPUT 0 the other channels read
 // channel 0's output from another buffer, and still lock to it.
