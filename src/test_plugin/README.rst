@@ -339,7 +339,8 @@ testdef_own_sync_stereo.py
     (TestLooper.split_blocks).  Takes ended by every command, restarts,
     takes over a playing loop and out of an overdub, and quantized
     commands, with takes that start before, at, and after their command.
-    The take's pulse on the sync output comes on its first sample
+    The take's pulses on the sync output come on its first sample and on
+    the sample where it ends, whichever command ends it
     (syncout_edge_count, syncout_edge_frame).  The same with a trigger
     threshold that the second channel's input never passes
     (TestLooper.others_input_scale): it must start with channel 0.

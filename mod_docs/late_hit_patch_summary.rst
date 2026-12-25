@@ -2519,7 +2519,12 @@ which the test program uses too.
 
 A take also sends its pulse on its first sample wherever in the loop it
 starts, so that loops synced to this one start with it.  Stock sends it at
-loop position 0, which a take that starts early is already past.
+loop position 0, which a take that starts early is already past.  For the
+same reason a take sends one on the sample where it ends, so that a loop
+waiting for that end does not record a pass more: the state that follows
+sends its own only at loop position 0, and it can begin past that.  (A take
+that Reverse or Scratch ends with nothing to wait for sends none, as in
+stock.)
 
 Changing the sync source resets the correction's
 tracked state (``Looper::reset_late_hit_state()`` clears

@@ -7176,6 +7176,13 @@ runSooperLooper(LADSPA_Handle Instance,
 	      // bEdgeStopDeferred stays set until after the transition below.
 	      if (pLS->bEdgeStopDeferred && pLS->fEdgeStopPulse != 0.0f)
 		      pfSyncOutput[lSampleIndex] = pLS->fEdgeStopPulse;
+	      // With Sync off every take that ends here sends one.  The state
+	      // that follows sends its own only as it passes loop position 0,
+	      // and it can begin past that: after a take that started early,
+	      // which is cut back at its end, or muted, which begins IL + OL
+	      // in.  A loop that waits for this end would record a pass more.
+	      else if (fSyncMode == 0.0f)
+		      pfSyncOutput[lSampleIndex] = 2.0f;
 #endif
 	      //------ albEnd ----------------------------------
 

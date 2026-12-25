@@ -14,9 +14,11 @@ with Sync off, so all act on the press alike.  Only a take that waits for
 the trigger threshold still starts where channel 0's did (bFollowsChannel0,
 plugin.hpp), since channel 0's input decides when.
 
-Also: a take sends its pulse on its first recorded sample wherever it
-starts, for other loops that sync to this one.  It used to send it at loop
-position 0 only, which an early take never records live.
+Also, for other loops that sync to this one: a take sends a pulse on its
+first recorded sample wherever it starts, and one on the sample where it
+ends, whatever ends it.  Both used to come at loop position 0 only.  An
+early take never records that live, and is cut back at its end, so the
+state after it starts past position 0 too.
 
 The harness gives both channels the same input, and counts the blocks after
 which they are not alike (split_blocks).
@@ -60,6 +62,25 @@ class OwnSyncStereoTestCase(TriggerLatencyAllEdgesTestCase):
                          f" {[self.looper.get_channel_loop_length(c) for c in (0, 1)]})")
     def channel_states(self):
         return [self.looper.get_channel_state(c) for c in (0, 1)]
+
+    def pulse_counts(self):
+        return self.looper.syncout_count, self.looper.syncout_edge_count
+
+    def assertPulseWhereItEnds(self, counts, pressed, what):
+        """The first pulse since `counts` (pulse_counts(), read while the
+        take records) is on the sample where the take ends: the press that
+        ended it, plus the wait if there is one."""
+        new = self.looper.syncout_count - counts[0]
+        self.assertLess(new, 64, "more pulses than the harness keeps")
+        frames = [self.looper.get_syncout_frame(counts[0] + k)
+                  for k in range(new)]
+        if self.looper.syncout_edge_count > counts[1]:
+            frames.append(self.looper.syncout_edge_frame)
+        end = (pressed + self.looper.input_minus_sync
+               + max(0, self.IL - self.TL - self.P()))
+        self.assertTrue(frames, f"{what}: no pulse at its end")
+        self.assertEqual(min(frames) - end, 0,
+                         f"{what}: samples from its end to the pulse")
 
     def clear(self):
         self.press("UNDO_ALL")
@@ -128,6 +149,31 @@ class OwnSyncStereoMixin:
         self.assertEqual(self.looper.syncout_edge_frame,
                          s0 + self.looper.input_minus_sync + first)
 
+    def testPulseWhereATakeEnds(self):
+        # What a loop that syncs to this one, and records with it, stops on.
+        # Quantize on (off, every sample has a pulse), and Mute's quant box,
+        # so that no command sends the pulse by itself.
+        self.looper.set_port(test_engine.MuteQuantized, 1.0)
+        commands = [command for command, _ in ENDS]
+        if self.IL == self.TL and not self.P():
+            # Nothing moves the end: Reverse turns around at once and sends
+            # no pulse there, as in stock.
+            commands.remove("REVERSE")
+        # Multiply and Insert also on 8th and loop: their own pulses come at
+        # fewer places than an overdub's.  A tempo, or an 8th is one sample.
+        self.looper.set_port(test_engine.TempoInput, 120.0)
+        layers = ("MULTIPLY", "INSERT")
+        for quantize, commands in ((1.0, commands), (2.0, layers), (3.0, layers)):
+            self.looper.set_port(test_engine.Quantize, quantize)
+            for command in commands:
+                with self.subTest(command=command, quantize=quantize):
+                    self.press("RECORD", 0.6)
+                    self.assertEqual(self.state(), "Recording")
+                    counts = self.pulse_counts()
+                    s1 = self.press(command, 0.3)
+                    self.assertPulseWhereItEnds(counts, s1, f"a take ended by {command}")
+                self.clear()
+
 
 class TestOwnSyncEqual(OwnSyncStereoMixin, OwnSyncStereoTestCase):
     IL = TL = 600
@@ -183,8 +229,10 @@ class OwnSyncThresholdTestCase(OwnSyncStereoTestCase):
         self.wait_cycles(1.2)    # long enough that a Once is still on after
         self.assertEqual(self.channel_states(),
                          [test_engine.LooperStateRecording] * 2)
-        self.press(end, 0.3)
+        counts = self.pulse_counts()
+        s1 = self.press(end, 0.3)
         self.looper.input_inject_value = self.QUIET
+        return counts, s1
 
 
 class OwnSyncThresholdMixin:
@@ -202,6 +250,14 @@ class OwnSyncThresholdMixin:
         for command in ("TRIGGER", "MUTE", "MUTE_TRIGGER", "ONESHOT"):
             self.press(command, 0.25)
             self.assertChannelsAlike(f"{command} after a threshold take")
+
+    def testPulseWhereATakeEnds(self):
+        self.looper.set_port(test_engine.Quantize, 1.0)
+        for command in ("RECORD", "OVERDUB", "MUTE"):
+            with self.subTest(command=command):
+                counts, s1 = self.threshold_take(command)
+                self.assertPulseWhereItEnds(counts, s1, f"a threshold take ended by {command}")
+            self.clear()
 
     def testCommandsWhileWaiting(self):
         # With nothing there to work on (NO_LOOP_PULSE_FIX, plugin.cc).
