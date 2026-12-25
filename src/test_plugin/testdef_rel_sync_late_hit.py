@@ -120,6 +120,9 @@ class RelSyncLateHitTestCase(RelSyncKnownPhaseTestCase):
         """Each sample played at frame F was recorded at F - k * length:
         playback keeps the recorded phase."""
         start = (self.loop_frame(64) - 64) % RAMP
+        # The state can read Playing during the block in which the loop
+        # starts, and that block's first sample is still silent.
+        self.wait_buffers(1)
         checked = 0
         for _ in range(40):
             self.wait_buffers(1)

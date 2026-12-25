@@ -654,6 +654,9 @@ class SyncRestartMixin:
 
     def restart_from_overdub(self, command, state):
         self.record_at_phase(*QUARTERS[1])
+        # The state can read Playing during the block in which the loop
+        # starts, and that block's first sample is still silent.
+        self.wait_buffers(1)
         before = self.phases()
         self.assertEqual(len(before), 1, "not playing at a steady phase before")
         self.looper.input_ramp = False

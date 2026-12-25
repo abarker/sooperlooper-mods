@@ -154,6 +154,9 @@ class TestSyncPreroll(SyncPrerollTestCase):
         """Each sample played at frame F was recorded a whole number of
         `unit`s (plus at most `slack` samples) before F."""
         start = (self.loop_frame(64) - 64) % RAMP
+        # The state can read Playing during the block in which the loop
+        # starts, and that block's first sample is still silent.
+        self.wait_buffers(1)
         checked = 0
         for _ in range(40):
             self.wait_buffers(1)

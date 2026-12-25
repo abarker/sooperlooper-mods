@@ -115,6 +115,8 @@ class RelSyncStalePhaseTestCase(unittest.TestCase):
             self.wait_buffers(1)
         self.assertEqual(self.state(), "Playing",
                          "the Rel Sync stop never came")
+        # Channel 0 can read Playing before channel 1 has run the block.
+        self.wait_buffers(1)
         return int(round(self.looper.get_control_value(test_engine.LoopLength)
                          * self.sr))
 
