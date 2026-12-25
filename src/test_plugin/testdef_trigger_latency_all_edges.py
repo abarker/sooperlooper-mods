@@ -225,6 +225,7 @@ class TakeEndsMixin:
         immediate branch); the deferred end, s after the press, the same."""
         s0, s1 = self.end_take_with("REVERSE", "Playing")
         L = s1 - s0
+        s1 += self.looper.input_minus_sync    # a sync frame; fr is an input one
         end = s1 + self.s()
         base = self.loop_frame(0)
         checked = 0
@@ -255,6 +256,7 @@ class TakeEndsMixin:
         L = s1 - s0
         self.wait_buffers(4)
         r = self.press_at("PAUSE", self.looper.sync_clock + 2 * self.buf)
+        r += self.looper.input_minus_sync     # a sync frame; fr is an input one
         self.wait_state("Playing")
         checked = 0
         for _ in range(12):
@@ -291,6 +293,7 @@ class RestartsMixin:
             self.wait_state("Muted")
             self.wait_buffers(2)
         r = self.press_at(command, self.looper.sync_clock + 2 * self.buf)
+        r += self.looper.input_minus_sync     # a sync frame; fr is an input one
         self.assertEqual(self.state(), state)
         checked = 0
         for _ in range(10):

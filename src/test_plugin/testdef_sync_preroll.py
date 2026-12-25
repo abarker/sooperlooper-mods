@@ -305,6 +305,7 @@ class TestSyncPrerollStereo(SyncPrerollTestCase):
     CHANNELS = 2
 
     def channelsAlike(self, pulse):
+        self.wait_buffers(1)     # until channel 1 has had its turn too
         self.assertEqual(self.looper.get_channel_state(1),
                          self.looper.get_channel_state(0))
         self.assertEqual(self.looper.get_channel_loop_length(0), 2 * self.cycle)
