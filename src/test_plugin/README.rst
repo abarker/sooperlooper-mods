@@ -344,6 +344,17 @@ testdef_own_sync_stereo.py
     (syncout_edge_count, syncout_edge_frame).  The same with a trigger
     threshold that the second channel's input never passes
     (TestLooper.others_input_scale): it must start with channel 0.
+    And with playback sync on, one buffer for channel 0's sync input and
+    output (TestLooper.own_sync_in_place), and a tempo: every pass is
+    whole, and after a take ended by each command the loop is where it is
+    with playback sync off.
+
+testdef_playback_sync_offset.py
+    Tests for PLAYBACK_SYNC_OFFSET_FIX: with playback sync on, a loop
+    keeps its phase and follows pulses that move.  Also with one buffer
+    for a loop's sync input and output (TestLooper.shared_sync_buf), as
+    the engine has it at a rate other than 1: with Sync on the loop still
+    follows the source, with Sync off it does not lock to itself.
 
 testdef_same_sync_input.py
     Tests for SAME_SYNC_INPUT: with any sync source both channels must be

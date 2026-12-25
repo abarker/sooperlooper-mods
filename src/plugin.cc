@@ -566,7 +566,21 @@ unsigned long sl_input_history_samples(unsigned long sample_rate)
 // around the target.  A re-locked loop then plays in time and, since
 // each re-lock only removes the length rounding built up in one pass (a
 // sample at most), does not drift.  Only acts with playback_sync on (off
-// by default).  Regression tests: testdef_playback_sync_offset.py.
+// by default).
+//
+// A loop must not re-lock to its own pulses: stock's target was where the
+// loop already was, this one is IL + OL further on, so each pass lost
+// that much.  It reads its own where it runs with Sync off and has one
+// buffer for sync in and out: as its own sync source, and with any source
+// at a rate other than 1, or with stretch or pitch shift.  There it does
+// not re-lock.  With Sync on that buffer holds the source's pulses, and
+// it does.  Two cases are left: with Sync on, a take ended by a late hit
+// puts its own pulse there too, and the loop is out of place until the
+// source's next one; and with SAME_SYNC_INPUT 0 the other channels read
+// channel 0's output from another buffer, and still lock to it.
+//
+// Regression tests: testdef_playback_sync_offset.py, and for a loop that
+// is its own source testdef_own_sync_stereo.py.
 //
 // Set to 0 to revert to the stock (buggy) behaviour.
 #define PLAYBACK_SYNC_OFFSET_FIX 1
@@ -8507,9 +8521,13 @@ runSooperLooper(LADSPA_Handle Instance,
 		 // is heard in time.  The window is measured around that target,
 		 // either way round the loop.  A target past the end wraps in the
 		 // block's recenter; a negative one in the wrap test below.
+		 // Not to the loop's own pulses: with Sync off and one buffer for
+		 // sync in and out, the source's are erased (see "clear sync out")
+		 // and what is read here is what this loop just sent.
 		 bool playSyncHit = false;
 		 double playSyncTarget = 0.0;
 		 if (syncSamples && fPlaybackSyncMode != 0.0f && fQuantizeMode != QUANT_OFF && !pLS->donePlaySync
+		     && (fSyncMode != 0.0f || pfSyncInput != pfSyncOutput)
 		     && pfSyncInput[lSampleIndex] > 1.5f)
 		 {
 			 const long len = (long) loop->lLoopLength;

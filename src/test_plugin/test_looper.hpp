@@ -200,6 +200,10 @@ class TestLooper
 	 * in the engine when "Sync to Loop N" names this loop.  When false the
 	 * input is a buffer of zeros, as in the engine with nothing chosen. */
 	bool  own_sync_in_place;
+	/* Without own_sync: channel 0's sync input and output are one buffer
+	 * holding the source, as Looper::run_loops() has it for every loop at
+	 * a rate other than 1, or with stretch or pitch shift. */
+	bool  shared_sync_buf;
 	/* Blocks after which the channels were not alike (state, loop length,
 	 * position, sync position, or, with others_input_scale 1, any sample
 	 * of the loop), since a test last set it to 0. */

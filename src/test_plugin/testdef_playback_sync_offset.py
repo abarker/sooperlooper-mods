@@ -11,13 +11,21 @@ pulse (by the code, a cycle away; measured: the same phase as IL + OL late,
 modulo the cycle).  With the fix the target is IL + OL past the sync point
 and the window is measured around it: a re-lock keeps the phase normal play
 has, and a loop follows pulses that move.  With the switch at 0 every test
-here fails but the control (playback sync off).
+here fails but the control (playback sync off) and some of the
+SharedBuffer ones below.
 
 Uses testdef_rel_sync_pos.py's exact tempo (eighth 1001, cycle 8008) and its
 ramp-input phase check (playback_offsets(): the phase of playback against
 the recording, mod the cycle).  The harness's latencies are normally 0,
 which would hide the bug, so these tests set them.  Each test reads the
 phase after the take, before playback sync is on, and compares with that.
+
+The SharedBuffer classes: at a rate other than 1, or with stretch or pitch
+shift, the engine gives a loop one buffer for its sync input and output.
+With Sync on it still holds the source's pulses, and a re-lock must follow
+them.  With Sync off they are erased and only the loop's own are left: it
+locked to those, and lost IL + OL on every pass.  (A loop that is its own
+source has that buffer too: testdef_own_sync_stereo.py.)
 """
 
 import unittest
@@ -157,6 +165,65 @@ class TestPlaybackSyncOffsetLargeLatency(PlaybackSyncTestCase):
         moved = self.shift_grid(SHIFT)
         self.passes(3)
         self.assertPhase(base - moved, "pulses moved earlier, loop should follow")
+
+
+class SharedBufferTestCase(PlaybackSyncTestCase):
+
+    CHANNELS = 2
+
+    def setUp(self):
+        super().setUp()
+        self.looper.shared_sync_buf = True
+        self.wait_cycles(1)
+        self.looper.split_blocks = 0
+
+    def tearDown(self):
+        self.looper.shared_sync_buf = False
+        super().tearDown()
+
+    def assertPhase(self, expected, msg):
+        super().assertPhase(expected, msg)
+        self.assertEqual(self.looper.split_blocks, 0, f"{msg}: the channels differ")
+
+
+class TestPlaybackSyncSharedBuffer(SharedBufferTestCase):
+
+    def testSyncOn_KeepsThePhase(self):
+        base = self.take()
+        self.looper.set_port_next_block(test_engine.PlaybackSync, 1.0)
+        self.passes(3)
+        self.assertPhase(base, "after re-locks")
+
+    def testSyncOn_FollowsMovedPulses(self):
+        base = self.take()
+        self.looper.set_port_next_block(test_engine.PlaybackSync, 1.0)
+        self.passes(2)
+        moved = self.shift_grid(SHIFT)
+        self.passes(3)
+        self.assertPhase(base - moved, "pulses moved earlier, loop should follow")
+
+    def testSyncOff_DoesNotLockToItself(self):
+        base = self.take()
+        self.looper.set_port_next_block(test_engine.Sync, 0.0)
+        self.wait_buffers(3)
+        self.looper.set_port_next_block(test_engine.PlaybackSync, 1.0)
+        self.passes(1.5)
+        self.assertPhase(base, "Sync off, one pass")
+        self.passes(3)
+        self.assertPhase(base, "Sync off, more passes")
+
+
+class TestPlaybackSyncSharedBufferRelSync(SharedBufferTestCase):
+
+    SYNC = 2.0
+
+    def testFollowsMovedPulses(self):
+        base = self.take()
+        self.looper.set_port_next_block(test_engine.PlaybackSync, 1.0)
+        self.passes(2)
+        moved = self.shift_grid(SHIFT)
+        self.passes(3)
+        self.assertPhase(base - moved, "pulses moved earlier, Rel Sync loop should follow")
 
 
 class TestPlaybackSyncOffsetPreroll(PlaybackSyncTestCase):

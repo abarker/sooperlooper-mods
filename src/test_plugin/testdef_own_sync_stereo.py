@@ -20,6 +20,11 @@ ends, whatever ends it.  Both used to come at loop position 0 only.  An
 early take never records that live, and is cut back at its end, so the
 state after it starts past position 0 too.
 
+And playback sync: such a loop must not lock to its own pulses.  It has
+one buffer for its sync input and output, so it read back what it had just
+sent, and moved to IL + OL past its start: on every pass, or, where a take
+ends early, to the start of the loop instead of past it.
+
 The harness gives both channels the same input, and counts the blocks after
 which they are not alike (split_blocks).
 """
@@ -201,6 +206,107 @@ class TestOwnSyncPreroll(OwnSyncStereoMixin, OwnSyncStereoTestCase):
 class TestOwnSyncPrerollUnderWait(OwnSyncStereoMixin, OwnSyncStereoTestCase):
     """A pre-roll shorter than the wait: the take starts at position 0."""
     PREROLL_MS = 5
+
+
+class OwnSyncPlaybackSyncTestCase(OwnSyncStereoTestCase):
+    """Playback sync on, Quantize on, a tempo, and one buffer for channel
+    0's sync input and output, as in the engine."""
+
+    def setUp(self):
+        super().setUp()
+        self.looper.own_sync_in_place = True
+        self.looper.set_port(test_engine.Quantize, 1.0)
+        self.looper.set_port(test_engine.MuteQuantized, 1.0)
+        # Playback sync does nothing without both of these.
+        self.looper.set_port(test_engine.TempoInput, 120.0)
+        self.looper.set_port(test_engine.EighthPerCycleLoop, 8.0)
+        self.wait_buffers(2)
+        self.looper.split_blocks = 0
+
+    def tearDown(self):
+        for port in (test_engine.PlaybackSync, test_engine.MuteQuantized,
+                     test_engine.TempoInput, test_engine.EighthPerCycleLoop):
+            self.looper.set_port(port, 0.0)
+        self.looper.own_sync_in_place = False
+        super().tearDown()
+
+    def exact_take(self, end, playback_sync):
+        """A take of a whole number of blocks ended with `end`; return the
+        frame of the press that ended it, and the length."""
+        self.looper.set_port_next_block(test_engine.PlaybackSync, playback_sync)
+        self.wait_buffers(2)
+        blocks = int(0.6 * self.cycle) // self.buf
+        s0 = self.press_at("RECORD", self.looper.sync_clock + 2 * self.buf)
+        s1 = self.press_at(end, s0 + blocks * self.buf)
+        self.assertEqual(s1 - s0, blocks * self.buf)
+        return s1, s1 - s0
+
+    def place(self, since, length, direction=1):
+        """The loop's position less the time since the press at sync frame
+        `since` (plus it, where the loop runs backwards; 0: neither), less
+        whole passes."""
+        for _ in range(100):
+            clock = self.looper.input_clock
+            while self.looper.input_clock == clock:
+                pass                      # until a block has just ended
+            clock = self.looper.input_clock
+            blocks = self.looper.process_count
+            pos = self.looper.get_control_value(test_engine.LoopPosition)
+            if (self.looper.input_clock == clock
+                    and self.looper.process_count == blocks):
+                gone = clock - self.looper.input_minus_sync - since
+                return round(pos * self.sr - direction * gone) % length
+        self.fail("never read a position between two blocks")
+
+
+class TestOwnSyncPlaybackSync(OwnSyncPlaybackSyncTestCase):
+    """The latencies set: the loop lost IL + OL on every pass."""
+    IL = OL = TL = 743
+
+    def testEveryPassIsWhole(self):
+        s1, length = self.exact_take("RECORD", 1.0)
+        for k in range(4):
+            self.assertEqual(self.place(s1, length), self.IL + self.OL,
+                             f"about {k} passes after the take")
+            self.wait_cycles(length / self.cycle)
+        self.assertPlaysWithOffset(length, self.IL + self.OL)
+        self.assertChannelsAlike("playback sync on")
+
+    def testEveryPassIsWhole_8thAndLoop(self):
+        for quantize in (2.0, 3.0):
+            with self.subTest(quantize=quantize):
+                self.looper.set_port(test_engine.Quantize, quantize)
+                s1, length = self.exact_take("RECORD", 1.0)
+                self.wait_cycles(3 * length / self.cycle)
+                self.assertEqual(self.place(s1, length), self.IL + self.OL)
+                self.assertChannelsAlike("playback sync on")
+            self.clear()
+
+
+class TestOwnSyncPlaybackSyncTakesEarly(OwnSyncPlaybackSyncTestCase):
+    """The engine's own setting when nothing is set: a take came back one
+    trigger_latency late."""
+    IL = 0
+    TL = 1024
+
+    # The commands that send a pulse where the take ends, and which way the
+    # loop then runs.
+    COMMANDS = (("RECORD", 1), ("TRIGGER", 1), ("ONESHOT", 1), ("MUTE", 1),
+                ("MUTE_TRIGGER", 1), ("PAUSE", 0), ("REVERSE", -1),
+                ("SCRATCH", -1))
+
+    def testEveryEndOfATake(self):
+        for command, direction in self.COMMANDS:
+            with self.subTest(command=command):
+                places = []
+                for playback_sync in (0.0, 1.0):
+                    s1, length = self.exact_take(command, playback_sync)
+                    places.append(self.place(s1, length, direction))
+                    self.assertChannelsAlike(f"a take ended by {command}")
+                    self.clear()
+                self.assertEqual(places[1], places[0],
+                                 f"the place in the loop ({length} samples), with"
+                                 " playback sync on and off")
 
 
 class OwnSyncThresholdTestCase(OwnSyncStereoTestCase):

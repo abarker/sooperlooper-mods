@@ -69,6 +69,7 @@ TestLooper::TestLooper (jack_client_t* j, unsigned int index, unsigned int chan_
 	syncout_count       = 0;
 	own_sync            = false;
 	own_sync_in_place   = false;
+	shared_sync_buf     = false;
 	next_port           = -1;
 	next_port_value     = 0.0f;
 	split_blocks        = 0;
@@ -413,6 +414,9 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 #endif
 	//------ albEnd ----------------------------------
 
+	//------ albBegin ----------------------------------
+	bool shared = false;     // shared_sync_buf, read once per block
+	//------ albEnd ----------------------------------
 	for (unsigned int i=0; i < _chan_count; ++i)
 	{
 		/* (re)connect audio ports */
@@ -457,7 +461,12 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 		//------ albBegin ----------------------------------
 		// As Looper::run_loops() (channel_sync.hpp).  Was: _use_sync_buf for
 		// channel 0, and its sync output for the others.
-		LADSPA_Data * const sync_in = (ownsync && own_sync_in_place)
+		if (i == 0) {
+			shared = !ownsync && shared_sync_buf;
+			if (shared)
+				memcpy (_our_syncout_buf, _use_sync_buf, sizeof(LADSPA_Data) * _buffersize);
+		}
+		LADSPA_Data * const sync_in = (shared || (ownsync && own_sync_in_place))
 			? _our_syncout_buf : _use_sync_buf;
 		connect_channel_sync (descriptor, _instances, i, sync_in + offset,
 		                      _our_syncout_buf + offset, _dummy_buf + offset,

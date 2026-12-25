@@ -2718,8 +2718,15 @@ sample of the beat throughout, no drift.  Each re-lock moves the loop by
 at most the sample of length rounding one pass builds up, with no
 crossfade: on a steady sine, the largest step was 1.18 times the sine's
 own (a click starts at about 2.5).  Regression tests:
-``testdef_playback_sync_offset.py`` (nine of its ten tests fail with the
-flag at 0; the tenth is the control with playback sync off).
+``testdef_playback_sync_offset.py``.
+
+A loop does not re-lock to its own pulses.  That matters where it runs
+with Sync off and reads back what it sends: when it is its own sync
+source (Sync To Loop 1 on Loop 1, the engine's default), and with any
+source at a rate other than 1, or with stretch or pitch shift.  Before
+this was excluded, such a loop lost IL + OL on every pass (1486 samples
+at 743/743), or came back one trigger latency late after a take.
+Regression tests: the same file, and ``testdef_own_sync_stereo.py``.
 
 **Guarded by a compile-time flag.**  ``RESTART_POSITION_FIX``
 (``plugin.cc``, default ``1``).  Set it to ``0`` and rebuild to revert to
