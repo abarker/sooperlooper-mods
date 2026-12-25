@@ -197,6 +197,12 @@ class Looper
 	LADSPA_Data        * _our_syncout_buf;
 	LADSPA_Data        * _use_sync_buf;
 	LADSPA_Data        * _dummy_buf;
+	//------ albBegin ----------------------------------
+	// For connect_channel_sync() (channel_sync.hpp): channel 0's sync input
+	// before it ran, and the other channels' own copy of it.
+	LADSPA_Data        * _sync_source_buf;
+	LADSPA_Data        * _sync_scratch_buf;
+	//------ albEnd ----------------------------------
 
 	LADSPA_Data        ** _tmp_io_bufs;
 

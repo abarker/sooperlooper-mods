@@ -68,6 +68,9 @@ TestLooper::TestLooper (jack_client_t* j, unsigned int index, unsigned int chan_
 	out_first_frame     = 0;
 	syncout_count       = 0;
 	own_sync            = false;
+	own_sync_in_place   = false;
+	next_port           = -1;
+	next_port_value     = 0.0f;
 	split_blocks        = 0;
 	others_input_scale  = 1.0f;
 	syncout_edge_count  = 0;
@@ -82,6 +85,10 @@ TestLooper::TestLooper (jack_client_t* j, unsigned int index, unsigned int chan_
 	_our_syncin_buf = 0;
 	_our_syncout_buf = 0;
     _dummy_buf = 0;
+	//------ albBegin ----------------------------------
+	_sync_source_buf = 0;
+	_sync_scratch_buf = 0;
+	//------ albEnd ----------------------------------
 	
 	if (!descriptor) {
 		descriptor = ladspa_descriptor (0);
@@ -117,6 +124,10 @@ TestLooper::TestLooper (jack_client_t* j, unsigned int index, unsigned int chan_
 		if ((_instances[i] = descriptor->instantiate (descriptor, jack_get_sample_rate (_jack))) == 0) {
 			return;
 		}
+		//------ albBegin ----------------------------------
+		// As Looper: each channel knows its number (it was 0 for all here).
+		sl_set_loop_index (_instances[i], _index, i);
+		//------ albEnd ----------------------------------
 
 		snprintf(tmpstr, sizeof(tmpstr), "loop%d_in_%d", _index, i+1);
 		
@@ -326,6 +337,10 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 	++process_count;
 
 	//------ albBegin ----------------------------------
+	if (next_port >= 0) {
+		ports[next_port] = next_port_value;
+		next_port = -1;
+	}
 	/* As Looper::run(): the other channels' Sync port follows channel 0's
 	 * (with Rel Sync, channel 0's port is already 2). */
 	_slave_sync_port = ports[Sync];
@@ -338,10 +353,7 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 		ports[Sync] = 0.0f;
 		_slave_sync_port = 0.0f;
 	}
-	for (unsigned int i = 0; i < _chan_count; ++i) {
-		((SooperLooperI *) _instances[i])->bLateHitBypassed = ownsync && i > 0;
-		((SooperLooperI *) _instances[i])->bFollowsChannel0 = ownsync && i > 0;
-	}
+	set_channel_sync_flags (_instances, _chan_count, ownsync);
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------
@@ -393,7 +405,7 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 	//------ albBegin ----------------------------------
 	/* As Looper::run(): the other channels get channel 0's tracked sync
 	 * count (REL_SYNC_STALE_PHASE_FIX, plugin.cc). */
-#if REL_SYNC_STALE_PHASE_FIX
+#if REL_SYNC_STALE_PHASE_FIX && !SAME_SYNC_INPUT
 	for (unsigned int i = 1; i < _chan_count; ++i) {
 		((SooperLooperI *) _instances[i])->lTrackedSinceSync =
 			((SooperLooperI *) _instances[0])->lTrackedSinceSync;
@@ -441,16 +453,17 @@ TestLooper::run (jack_nframes_t offset, jack_nframes_t nframes)
 			if (ownsync && _our_syncin_buf)
 				memset (_our_syncin_buf, 0, sizeof(LADSPA_Data) * _buffersize);
 			//------ albEnd ----------------------------------
-			descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _use_sync_buf + offset);
-			descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _our_syncout_buf + offset);
 		}
-		else {
-			// all others get the first channel's sync-out as input
-			descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _our_syncout_buf + offset);
-			descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _dummy_buf + offset);
-		}
-		
-		
+		//------ albBegin ----------------------------------
+		// As Looper::run_loops() (channel_sync.hpp).  Was: _use_sync_buf for
+		// channel 0, and its sync output for the others.
+		LADSPA_Data * const sync_in = (ownsync && own_sync_in_place)
+			? _our_syncout_buf : _use_sync_buf;
+		connect_channel_sync (descriptor, _instances, i, sync_in + offset,
+		                      _our_syncout_buf + offset, _dummy_buf + offset,
+		                      _sync_source_buf, _sync_scratch_buf, nframes);
+		//------ albEnd ----------------------------------
+
 		/* do it */
 		descriptor->run (_instances[i], nframes);
 
@@ -545,6 +558,12 @@ TestLooper::set_buffer_size (nframes_t bufsize)
 		_our_syncin_buf = new LADSPA_Data[_buffersize];
 		_our_syncout_buf = new LADSPA_Data[_buffersize];
 		_dummy_buf = new LADSPA_Data[_buffersize];
+		//------ albBegin ----------------------------------
+		delete [] _sync_source_buf;
+		delete [] _sync_scratch_buf;
+		_sync_source_buf = new LADSPA_Data[_buffersize];
+		_sync_scratch_buf = new LADSPA_Data[_buffersize];
+		//------ albEnd ----------------------------------
 		
 		if (_use_sync_buf == 0) {
 			_use_sync_buf = _our_syncin_buf;

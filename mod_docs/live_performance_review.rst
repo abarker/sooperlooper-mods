@@ -354,8 +354,10 @@ the primary JACK sync workflow this is invisible.
 **Later change (Option A after all)**: once a take could start before its
 command (``TRIGGER_LATENCY_ALL_EDGES``, ``FREE_PREROLL``), the pulse no
 longer told the slave when: it recorded the pass after it.  The slave now
-runs with Sync off too; only a take that waits for the trigger threshold
-still starts it by the pulse (``bFollowsChannel0``).  The objection to Option A above was wrong:
+runs with Sync off too, and, with any sync source, gets the same sync input
+as the master (``SAME_SYNC_INPUT``).  Only a take that waits for the trigger
+threshold still starts where the master's did (``bFollowsChannel0``).  The
+objection to Option A above was wrong:
 this branch only runs for a loop that is its own sync source, and other
 loops synced to it keep their own Sync setting.
 

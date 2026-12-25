@@ -40,6 +40,7 @@
 
 #include "ladspa.h"
 #include "plugin.hpp"
+#include "channel_sync.hpp"
 #include "filter.hpp"
 #include "engine.hpp"
 #include "utils.hpp"
@@ -109,6 +110,10 @@ Looper::initialize (unsigned int index, unsigned int chan_count, float loopsecs,
 	_our_syncin_buf = 0;
 	_our_syncout_buf = 0;
 	_dummy_buf = 0;
+	//------ albBegin ----------------------------------
+	_sync_source_buf = 0;
+	_sync_scratch_buf = 0;
+	//------ albEnd ----------------------------------
 	_tmp_io_bufs = 0;
 	_running_frames = 0;
 	_use_common_ins = true;
@@ -389,6 +394,10 @@ Looper::destroy()
 	
 	if (_dummy_buf)
 		delete [] _dummy_buf;
+	//------ albBegin ----------------------------------
+	delete [] _sync_source_buf;
+	delete [] _sync_scratch_buf;
+	//------ albEnd ----------------------------------
 
 	if (_tmp_io_bufs)
 		delete [] _tmp_io_bufs;
@@ -596,6 +605,13 @@ Looper::set_buffer_size (nframes_t bufsize)
 		_our_syncout_buf = new float[_buffersize];
 		// big enough for use with resampling too
 		_dummy_buf = new float[(nframes_t) ceil (_buffersize * MaxResamplingRate)];
+		//------ albBegin ----------------------------------
+		// The same size: with a rate they hold the resampled sync.
+		delete [] _sync_source_buf;
+		delete [] _sync_scratch_buf;
+		_sync_source_buf = new float[(nframes_t) ceil (_buffersize * MaxResamplingRate)];
+		_sync_scratch_buf = new float[(nframes_t) ceil (_buffersize * MaxResamplingRate)];
+		//------ albEnd ----------------------------------
 		
 		if (_use_sync_buf == 0) {
 			_use_sync_buf = _our_syncin_buf;
@@ -1213,12 +1229,8 @@ Looper::run (nframes_t offset, nframes_t nframes)
 		const bool inInternalSync =
 			(_use_sync_buf == _our_syncin_buf ||
 			 _use_sync_buf == _our_syncout_buf);
-		for (unsigned int i = 0; i < _chan_count; ++i) {
-			SooperLooperI* pLS =
-				static_cast<SooperLooperI*>(_instances[i]);
-			pLS->bLateHitBypassed = inInternalSync && (i > 0);
-			pLS->bFollowsChannel0 = inInternalSync && (i > 0); // Own sync fix
-		}
+		// bLateHitBypassed, and bFollowsChannel0 (plugin.hpp)
+		set_channel_sync_flags (_instances, _chan_count, inInternalSync);
 	}
 	//------ albEnd ----------------------------------
 
@@ -1231,7 +1243,8 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	// is channel 0's sync output, which carries channel 0's own loop
 	// boundaries while Sync is off, so only channel 0 can track the
 	// source; give the others its count.
-#if REL_SYNC_STALE_PHASE_FIX
+	// With SAME_SYNC_INPUT they all have the source and count themselves.
+#if REL_SYNC_STALE_PHASE_FIX && !SAME_SYNC_INPUT
 	for (unsigned int i = 1; i < _chan_count; ++i) {
 		static_cast<SooperLooperI*>(_instances[i])->lTrackedSinceSync =
 			static_cast<SooperLooperI*>(_instances[0])->lTrackedSinceSync;
@@ -1449,14 +1462,13 @@ Looper::run_loops (nframes_t offset, nframes_t nframes)
 			descriptor->connect_port (_instances[i], AudioInputPort, (LADSPA_Data*) _src_in_buffer);
 			descriptor->connect_port (_instances[i], AudioOutputPort, (LADSPA_Data*) _src_in_buffer);
 
-			if (i == 0) {
-				descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _src_sync_buffer);
-				descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _src_sync_buffer);
-			} else {
-				// all others get the first channel's sync-out as input
-				descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _src_sync_buffer);
-				descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _dummy_buf);
-			}
+			//------ albBegin ----------------------------------
+			// Was: channel 0 as here, the others with channel 0's sync output
+			// as their input (see channel_sync.hpp).
+			connect_channel_sync (descriptor, _instances, i,
+			                      _src_sync_buffer, _src_sync_buffer,
+			                      _dummy_buf, _sync_source_buf, _sync_scratch_buf, alt_frames);
+			//------ albEnd ----------------------------------
 			
 			/* do it */
 			descriptor->run (_instances[i], alt_frames);
@@ -1551,14 +1563,13 @@ Looper::run_loops (nframes_t offset, nframes_t nframes)
 				// zero any input, we're not allowing input while stretching for now
 				memset(outbufs[i], 0, sampsUse * sizeof(float));			
 				// todo sync buf
-				if (i == 0) {
-					descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _src_sync_buffer);
-					descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _src_sync_buffer);
-				} else {
-					// all others get the first channel's sync-out as input
-					descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _src_sync_buffer);
-					descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _dummy_buf);
-				}
+				//------ albBegin ----------------------------------
+				// Was: channel 0 as here, the others with channel 0's sync output
+				// as their input (see channel_sync.hpp).
+				connect_channel_sync (descriptor, _instances, i,
+				                      _src_sync_buffer, _src_sync_buffer,
+				                      _dummy_buf, _sync_source_buf, _sync_scratch_buf, sampsUse);
+				//------ albEnd ----------------------------------
 				
 				descriptor->connect_port (_instances[i], AudioInputPort, (LADSPA_Data*) outbufs[i]);
 				descriptor->connect_port (_instances[i], AudioOutputPort, (LADSPA_Data*) outbufs[i]);
@@ -1585,14 +1596,13 @@ Looper::run_loops (nframes_t offset, nframes_t nframes)
 			descriptor->connect_port (_instances[i], AudioInputPort, inbufs[i]);
 			descriptor->connect_port (_instances[i], AudioOutputPort, outbufs[i]);
 				
-			if (i == 0) {
-				descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _use_sync_buf + offset);
-				descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _our_syncout_buf + offset);
-			} else {
-				// all others get the first channel's sync-out as input
-				descriptor->connect_port (_instances[i], SyncInputPort, (LADSPA_Data*) _our_syncout_buf + offset);
-				descriptor->connect_port (_instances[i], SyncOutputPort, (LADSPA_Data*) _dummy_buf + offset);
-			}
+			//------ albBegin ----------------------------------
+			// Was: channel 0 as here, the others with channel 0's sync output
+			// as their input (see channel_sync.hpp).
+			connect_channel_sync (descriptor, _instances, i,
+			                      _use_sync_buf + offset, _our_syncout_buf + offset,
+			                      _dummy_buf + offset, _sync_source_buf, _sync_scratch_buf, alt_frames);
+			//------ albEnd ----------------------------------
 				
 			/* do it */
 			descriptor->run (_instances[i], alt_frames);

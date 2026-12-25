@@ -84,6 +84,9 @@ starts and stops, for driving external hardware.  No ALSA bridge or
   with a click, and with Sync on the loop plays on until the take starts.
 - Overdub pressed while a stereo loop's first take waits for the beat no
   longer starts the right channel ahead of the left.
+- The channels of a stereo loop stay together with Sync off, too.  Stock
+  makes the right one wait for the left one's pulses, so it can start,
+  stop, or restart at another time.
 - Rel Sync recordings come out the right length after Sync or the sync
   source or Quantize changes, and restart in time.  Internal sync no longer drops a
   cycle boundary, and MIDI clock sync no longer starts a synced recording

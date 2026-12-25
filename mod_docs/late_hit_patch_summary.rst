@@ -1902,6 +1902,13 @@ a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
        re-locked loop is heard in time (see `Restart Position Fix`_ in the
        appendix).  Set to 0 to revert to stock behavior.  No effect with
        ``playback_sync`` off (the default).
+   * - ``SAME_SYNC_INPUT``
+     - ``plugin.hpp``
+     - ``1``
+     - When 1 (default), every channel of a loop gets the same sync input.
+       Stock 1.7.9 gives the sync source to the first channel only, and
+       the first channel's sync output to the others (see `Late-Hit
+       Correction Robustness`_).  Set to 0 for the stock wiring.
    * - ``ONESHOT_ONE_PASS_FIX``
      - ``plugin.hpp``
      - ``1``
@@ -2478,16 +2485,37 @@ re-check then picks up the real count once the engine answers.
 Late-Hit Correction Robustness
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+All channels of a loop get the same sync input (``SAME_SYNC_INPUT``), so
+the same code does the same thing in each of them.  Stock 1.7.9 gives the
+sync source to the first channel only, and the first channel's sync output
+to the others.  That is enough to start and stop on a pulse, but the output
+isn't the source: with Sync off it carries the loop's own boundaries, and
+the mark a take sends as it starts replaces the source's pulse there.  In
+versions of this fork before the change, the other channels could therefore
+play apart from the first:
+
+- Record pressed again just after a take started: the late-hit correction
+  acted on the first channel only.
+- Playback sync with Sync off: the others ran input + output latency ahead.
+- Sync turned off while a restart waited for the beat: the first channel
+  started on the beat, the others at their own loop start.
+
 The channels of a loop that is its own sync source (Sync To Loop 1 on
 loop 1, the engine's default) all act on the command itself, as with Sync
-off (``bFollowsChannel0`` in ``plugin.hpp``).  In stock 1.7.9 only the
-first does; the others wait for the pulse it sends.  That can't work
-with edges placed on the press (``TRIGGER_LATENCY_ALL_EDGES`` and
-`Free Pre-Roll`_): the pulse doesn't say how long ago the take started, so the
-right channel recorded the pass after it, and restarts were up to the
-latencies' difference apart.  Only a take that waits for the trigger
-threshold still starts the other channels by that pulse: the first
-channel's input decides when.
+off.  In stock 1.7.9 only the first does; the others wait for the pulse it
+sends.  That can't work with edges placed on the press
+(``TRIGGER_LATENCY_ALL_EDGES`` and `Free Pre-Roll`_): the pulse doesn't say
+how long ago the take started, so the right channel recorded the pass after
+it, and restarts were up to the latencies' difference apart.
+
+Only the start of a take that waits for the trigger threshold, with Sync
+off, depends on a channel's own input.  There the first channel's input
+decides, and the others start on the same sample (``bFollowsChannel0`` and
+``lThresholdStart`` in ``plugin.hpp``).
+
+Regression tests: ``testdef_same_sync_input.py`` and
+``testdef_own_sync_stereo.py``.  The wiring is in ``channel_sync.hpp``,
+which the test program uses too.
 
 A take also sends its pulse on its first sample wherever in the loop it
 starts, so that loops synced to this one start with it.  Stock sends it at
@@ -3051,11 +3079,10 @@ exists per loop channel.
    * - ``bLateHitBypassed``
      - **[NEW]**
      - ``bool``
-     - Set ``true`` by ``Looper::run()`` on slave channels (index > 0) when in internal
-       loop-sync mode (one looper driving another). Prevents late-hit correction on those
-       channels to avoid L/R divergence; both channels then behave identically using the
-       stock timing path. Set every buffer by ``Looper::run()``, before the loops
-       run, so it follows a sync change within one buffer.
+     - Set ``true`` on slave channels (index > 0) of a loop that is its own sync
+       source, every buffer, before the loops run. It kept the late-hit correction
+       off there. Those channels now run with Sync off, where no correction acts,
+       so it no longer changes anything.
    * - ``lSamplesSinceSync``
      - pre-existing
      - ``unsigned long``
@@ -3294,9 +3321,7 @@ Known Issues and Future Work
    sync source; MIDI clock and Rel Sync are covered by the regression tests.
 
 -  **Internal sync mode:** a loop that is its own sync source has no late-hit
-   correction: its commands act at once.  With **playback_sync** on and Quantize
-   on, its channels can still play apart, by up to the difference between
-   the trigger and input latencies (in stock too, by other amounts).
+   correction: its commands act at once.
 
 -  **Multiply end:** the late-hit correction is tested on a dummy JACK server,
    together with the ``MULTIPLY_END_FIX`` fix (see `Multiply End

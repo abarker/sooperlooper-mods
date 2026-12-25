@@ -29,7 +29,7 @@ TestEngine::TestEngine(const char* name, int chans)
 	}
     //------ albBegin ----------------------------------
     // Was: TestLooper(jack, 0, 1).  chans > 1 for tests of the channels
-    // that take their sync from channel 0's output, as in a stereo loop.
+    // connected as in a stereo loop (channel_sync.hpp).
     looper = new SooperLooper::TestLooper(jack, 0, chans);
     //------ albEnd ----------------------------------
 

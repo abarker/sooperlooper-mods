@@ -11,7 +11,7 @@ after it, and a restart is placed by the press.  A waiting channel knew
 nothing of that: it missed the start of an early take and recorded the
 pass after it, and restarted at another position.  Now every channel runs
 with Sync off, so all act on the press alike.  Only a take that waits for
-the trigger threshold still starts by channel 0's pulse (bFollowsChannel0,
+the trigger threshold still starts where channel 0's did (bFollowsChannel0,
 plugin.hpp), since channel 0's input decides when.
 
 Also: a take sends its pulse on its first recorded sample wherever it

@@ -327,11 +327,11 @@ float g_mute_late_hit_ms = MUTE_LATE_HIT_MS_DEFAULT;
 // cycle, the stop, which waits for the counter to equal the offset, never
 // comes.
 //
-// The fix: the pulses reach channel 0 of every loop whatever its Sync
-// setting, so channel 0 tracks them all the time (lTrackedSinceSync, a
-// pass over each buffer's sync input in every state), and Looper::run()
-// copies that count to the other channels, whose sync input is channel
-// 0's output.  When a loop enters Rel Sync (fSyncMode becomes 2 from
+// The fix: the pulses reach every loop whatever its Sync setting, so its
+// channels track them all the time (lTrackedSinceSync, a pass over each
+// buffer's sync input in every state).  (Without SAME_SYNC_INPUT only
+// channel 0 gets them, and Looper::run() copies its count to the other
+// channels.)  When a loop enters Rel Sync (fSyncMode becomes 2 from
 // anything else, including the first run() after instantiation) or its
 // Quantize changes under Rel Sync, the loop's counter takes the tracked
 // count, so a record pressed then starts at the press with the right
@@ -2112,6 +2112,7 @@ activateSooperLooper(LADSPA_Handle Instance) {
   pLS->lLastSyncPeriodSamples = ULONG_MAX; // sentinel: no period measured yet
   pLS->bLateHitBypassed = false;           // C2 fix: set each buffer by Looper::run()
   pLS->bFollowsChannel0 = false;           // Own sync fix: as above
+  pLS->lThresholdStart = -1;
   // Initialise as "already on" so the very first run() call after
   // instantiation never sees a spurious off->on transition (harmless
   // either way here, since the three fields above are already fresh,
@@ -3594,10 +3595,11 @@ runSooperLooper(LADSPA_Handle Instance,
   pLS->fSyncModeLastBuffer = fSyncMode;
 #endif
 #if REL_SYNC_STALE_PHASE_FIX
-  // Track the source's pulses whatever the state or Sync setting (only
-  // channel 0's input is the source; see Looper::run()).  Same counting
-  // as the states' own: ++, then 0 on a pulse.
-  if (pLS->lChannelIndex == 0) {
+  // Track the source's pulses whatever the state or Sync setting (without
+  // SAME_SYNC_INPUT only channel 0's input is the source; see
+  // Looper::run()).  Same counting as the states' own: ++, then 0 on a
+  // pulse.
+  if (SAME_SYNC_INPUT || pLS->lChannelIndex == 0) {
 	  // The spacing kept is the longest since the count became known: a
 	  // loop as the source also sends a pulse at its state changes, which
 	  // can only make a spacing shorter, so it cannot make the stop test
@@ -4179,6 +4181,11 @@ runSooperLooper(LADSPA_Handle Instance,
   // (2^32 samples / 48000 Hz = 89478 s).  lGlobalSyncAtButtonPress must
   // match so T comparisons remain consistent.
   unsigned long long lGlobalSyncAtButtonPress = pLS->lGlobalSamplesSinceSync;
+
+  // Channel 0 starts each run with no threshold start; the others have
+  // been given channel 0's (channel_sync.hpp).
+  if (!pLS->bFollowsChannel0)
+	  pLS->lThresholdStart = -1;
 
   if (fSyncMode >= 1.0f) {
 	  // Sanity floor for period capture (C1 defence-in-depth).
@@ -6630,11 +6637,17 @@ runSooperLooper(LADSPA_Handle Instance,
 	      //------ albEnd ----------------------------------
 	      //------ albBegin ----------------------------------
 	      // Own sync fix (bFollowsChannel0, plugin.hpp): channel 0's input
-	      // alone is held against the threshold; the others start on the
-	      // pulse it sends then.  Stock: fInputSample > fTrigThresh.
+	      // alone is held against the threshold; the others start where it
+	      // did.  Stock: fInputSample > fTrigThresh.
+#if SAME_SYNC_INPUT
+	      const bool overThresh = pLS->bFollowsChannel0
+		      ? ((long) lSampleIndex == pLS->lThresholdStart)
+		      : (fInputSample > fTrigThresh);
+#else
 	      const bool overThresh = pLS->bFollowsChannel0
 		      ? (pfSyncInput[lSampleIndex] != 0.0f)
 		      : (fInputSample > fTrigThresh);
+#endif
 	      //------ albEnd ----------------------------------
 	      //------ albBegin ----------------------------------
 	      // REL_SYNC_STALE_PHASE_FIX: start at once only when the counter
@@ -6652,6 +6665,11 @@ runSooperLooper(LADSPA_Handle Instance,
 #endif
 	      //------ albEnd ----------------------------------
 	      {
+			  //------ albBegin ----------------------------------
+			  // For the other channels, which run after this one.
+			  if (fSyncMode == 0.0f && !pLS->bFollowsChannel0)
+				  pLS->lThresholdStart = (long) lSampleIndex;
+			  //------ albEnd ----------------------------------
 			  
 			  //------ albBegin ----------------------------------
 #if RECORD_OVER_PLAY_FADE

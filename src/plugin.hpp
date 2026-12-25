@@ -23,6 +23,19 @@
 #include "ladspa.h"
 
 //------ albBegin ----------------------------------
+// SAME_SYNC_INPUT: every channel of a loop gets the same sync input.  Stock
+// gives channel 0 the sync source and the others channel 0's sync output.
+// That is enough to start and stop on a pulse, but it is not the source:
+// with Sync off it carries the loop's own boundaries, and a take's start
+// mark (1) replaces the source's pulse (2).  So whatever else uses the
+// pulses (the late-hit windows, playback sync with its latency, a restart
+// that still waits as Sync goes off, Rel Sync's count) could act on another
+// sample in the others.  The wiring is in channel_sync.hpp.  Set to 0 for
+// the stock wiring.
+#define SAME_SYNC_INPUT 1
+//------ albEnd ----------------------------------
+
+//------ albBegin ----------------------------------
 // REL_SYNC_STALE_PHASE_FIX: compile-time switch for a STOCK bug fix; the
 // full writeup is the comment block near the top of plugin.cc.  Defined
 // here, not in plugin.cc, because looper.cpp and the test harness use it
@@ -633,21 +646,23 @@ typedef struct {
 	// activateSooperLooper() also sets it explicitly for clarity.
 	bool bLateHitBypassed;
 
-	// Own sync fix (set by Looper::run() with bLateHitBypassed, to the same
-	// value): this is one of the other channels (index > 0) of a loop that
-	// is its own sync source.  Stock runs channel 0 with Sync off there and
-	// the others with Sync on, waiting for the pulses channel 0 sends when
-	// it starts, stops, or restarts.  But TRIGGER_LATENCY_ALL_EDGES and
-	// FREE_PREROLL place those edges on the press, before the command or
-	// after it, and a pulse cannot say how far: the others missed the start
-	// of an early take (they recorded the pass after it), and restarted at
-	// another position.
+	// Own sync fix, and SAME_SYNC_INPUT (set by set_channel_sync_flags(),
+	// channel_sync.hpp): this is one of the other channels (index > 0).
+	// Stock ran those of a loop that is its own sync source with Sync on,
+	// waiting for the pulses channel 0 sends when it starts, stops, or
+	// restarts.  But TRIGGER_LATENCY_ALL_EDGES and FREE_PREROLL place those
+	// edges on the press, before the command or after it, and a pulse
+	// cannot say how far: the others missed the start of an early take
+	// (they recorded the pass after it), and restarted at another position.
 	//
-	// Now they run with Sync off too, so every channel does the same on the
-	// same sample, as already with another sync source and Sync off.  Only
-	// the start of a take that waits for the trigger threshold depends on a
-	// channel's own input: there they still wait for channel 0's pulse.
+	// Now they run with channel 0's own Sync setting, so every channel does
+	// the same on the same sample.  Only the start of a take that waits for
+	// the trigger threshold depends on a channel's own input: there they
+	// start where channel 0 did (lThresholdStart).
 	bool bFollowsChannel0;
+	// Channel 0: the sample of this run at which a take with Sync off
+	// started, or -1.  The others: channel 0's, for the same run.
+	long lThresholdStart;
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------

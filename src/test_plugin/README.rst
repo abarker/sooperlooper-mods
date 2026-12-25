@@ -207,8 +207,8 @@ testdef_rel_sync_stale_phase.py
     pressed right after Sync comes back on, or later, gives whole cycles.
     Uses TestLooper's own pulse generator (``sync_inject_period``,
     ``sync_clock``) so pulses land on exact samples, and a two-channel
-    engine (``Engine(name, 2)``) to check that the second channel, which
-    takes its sync from channel 0's output, starts with the first.
+    engine (``Engine(name, 2)``) to check that the second channel starts
+    with the first.
 
 testdef_rel_sync_known_phase.py
     Tests for REL_SYNC_STALE_PHASE_FIX's tracked count: Rel Sync coming on
@@ -344,6 +344,20 @@ testdef_own_sync_stereo.py
     threshold that the second channel's input never passes
     (TestLooper.others_input_scale): it must start with channel 0.
 
+testdef_same_sync_input.py
+    Tests for SAME_SYNC_INPUT: with any sync source both channels must be
+    alike after every block, as above.  Four cases where they were not:
+    Record again just after a take starts, playback sync with Sync off,
+    Sync turned off while a restart waits, and a trigger threshold that
+    only channel 0's input passes.  Then seeded random commands and
+    settings with Sync on, on and off, Rel Sync, the loop as its own
+    source (also with one buffer for channel 0's sync input and output,
+    TestLooper.own_sync_in_place), and a threshold.  With the switch at 0
+    the four cases fail, and four of the six random tests.  Sync changes
+    between two blocks here, as in the engine
+    (TestLooper.set_port_next_block); set_port can fall between two
+    channels.
+
 testdef_overdub_while_waiting.py
     Tests for NO_LOOP_PULSE_FIX: Overdub, Replace, or Substitute pressed
     while a stereo loop's first take waits for the beat starts neither
@@ -430,12 +444,8 @@ ramp's), and testdef_multiply_end.py (64; checks for silence only).  Elsewhere a
 passes; only a fade level left at 0 or 1 shows, as lost or doubled
 content.
 
-The harness builds plugin.cc but not looper.cpp, so two late-hit details
-that looper.cpp handles are untested here:
-
--  In internal sync, channels above 0 skip the late-hit correction
-   (``bLateHitBypassed``, set by ``Looper::run()``; TestLooper never sets
-   it).
--  A sync source change resets the late-hit state
-   (``Looper::reset_late_hit_state()``, called from
-   ``Engine::update_sync_source()``).
+The harness builds plugin.cc but not looper.cpp.  How the channels get
+their sync input is in channel_sync.hpp, which both use.  One late-hit
+detail that looper.cpp handles is untested here: a sync source change
+resets the late-hit state (``Looper::reset_late_hit_state()``, called from
+``Engine::update_sync_source()``).

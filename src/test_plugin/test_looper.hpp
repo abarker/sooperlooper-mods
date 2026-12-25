@@ -23,6 +23,7 @@
 #include <jack/jack.h>
 #include "ladspa.h"
 #include "../plugin.hpp"
+#include "../channel_sync.hpp"
 typedef uint32_t nframes_t;
 
 namespace SooperLooper {
@@ -72,6 +73,19 @@ class TestLooper
 	void set_port (int n, float val) {
 		ports[n] = val;
 	}
+
+	//------ albBegin ----------------------------------
+	/* As set_port, but run() does it at the start of its next block, as
+	 * the engine does.  With set_port a test can change Sync between the
+	 * two channels, or between the others' copy of it and channel 0.
+	 * next_port is -1 again when it is done. */
+	void set_port_next_block (int n, float val) {
+		next_port_value = val;
+		next_port = n;
+	}
+	volatile int next_port;
+	volatile float next_port_value;
+	//------ albEnd ----------------------------------
 
 	void set_buffer_size (nframes_t bufsize);
 	
@@ -182,6 +196,10 @@ class TestLooper
 	 * nothing, and the others are marked as following it.  sync_clock
 	 * still runs, for request_at_clock. */
 	bool  own_sync;
+	/* With own_sync: channel 0's sync input and output are one buffer, as
+	 * in the engine when "Sync to Loop N" names this loop.  When false the
+	 * input is a buffer of zeros, as in the engine with nothing chosen. */
+	bool  own_sync_in_place;
 	/* Blocks after which the channels were not alike (state, loop length,
 	 * position, sync position, or, with others_input_scale 1, any sample
 	 * of the loop), since a test last set it to 0. */
@@ -225,6 +243,10 @@ class TestLooper
 	LADSPA_Data        * _our_syncout_buf;
 	LADSPA_Data        * _use_sync_buf;
 	LADSPA_Data        * _dummy_buf;
+	//------ albBegin ----------------------------------
+	LADSPA_Data        * _sync_source_buf;    /* see channel_sync.hpp */
+	LADSPA_Data        * _sync_scratch_buf;
+	//------ albEnd ----------------------------------
 
 	LADSPA_Data         _slave_sync_port;
 	LADSPA_Data         _slave_dummy_port;
