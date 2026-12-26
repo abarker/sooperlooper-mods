@@ -342,6 +342,12 @@ item links to its full description.
   plus output latency of the new recording (31 ms at 743/743), one or
   more cycles back.
 
+- **A Multiply that uses up the loop memory ends there**
+  (``MULTIPLY_MEMORY_END_FIX``, on by default).  In stock 1.7.9, with
+  Round on, it hung the audio thread, and all sound stopped.  Now it ends
+  as it does with Round off: the loop plays, whole cycles long, and is
+  silent from where the memory ran out.
+
 - **An Insert keeps the old loop whole** (``INSERT_GAP_FILL_FIX``, on by
   default).  In stock 1.7.9, with Quantize off, input plus output latency
   of the old loop (31 ms at 743/743), just before where the insert
@@ -2010,6 +2016,12 @@ a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
        Multiply end starts no leftover fill, which copied the old loop
        over recorded samples one or more cycles back in a Multiply longer
        than one cycle.  Set to 0 for stock.
+   * - ``MULTIPLY_MEMORY_END_FIX``
+     - ``plugin.cc``
+     - ``1``
+     - When 1 (default), a stock 1.7.9 bug fix is active: a Multiply that
+       uses up the loop memory ends at once with Round on too, instead of
+       hanging the audio thread.  Set to 0 for stock.
    * - ``INSERT_GAP_FILL_FIX``
      - ``plugin.cc``
      - ``1``

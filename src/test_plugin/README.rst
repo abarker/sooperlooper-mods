@@ -392,6 +392,12 @@ testdef_trig_stop_memory.py
     with ``SL_SAMPLE_TIME=3`` (5.46 s of memory), so a crash fails the
     test rather than pytest.
 
+testdef_multiply_memory_end.py
+    Tests for MULTIPLY_MEMORY_END_FIX: a Multiply that uses up the loop
+    memory ends there and plays, with Round on as with Round off, and
+    keeps what was multiplied.  In child processes, as above; one whose
+    audio thread hangs says so and ends.
+
 
 testdef_multiply_end.py
     Tests for MULTIPLY_END_FIX: a multiply end leaves no silent stretch

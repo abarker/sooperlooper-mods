@@ -771,6 +771,23 @@ unsigned long sl_input_history_samples(unsigned long sample_rate)
 //------ albEnd ----------------------------------
 
 //------ albBegin ----------------------------------
+// MULTIPLY_MEMORY_END_FIX: compile-time safety switch for a STOCK bug (not
+// one this fork introduced).
+//
+// The bug: a Multiply that goes on until the loop memory is used up must
+// stop, because the new loop needs the place of its source.  With Round on,
+// endMultiply() only marks the end (the multiply goes on to the end of the
+// cycle), and the STATE_MULTIPLY code then tried the same sample again, for
+// ever: the audio thread hung.
+//
+// The fix: end it there, as with Round off: Play, whole cycles long, the
+// rest of the last one silent.
+// Tests: test_plugin/testdef_multiply_memory_end.py.
+// Set to 0 to revert to the stock (buggy) behaviour.
+#define MULTIPLY_MEMORY_END_FIX 1
+//------ albEnd ----------------------------------
+
+//------ albBegin ----------------------------------
 // SYNCWDEBUG: master switch for ALL debug output in this file.
 // When defined:
 //   - a sentinel file is written at binary-load time.
@@ -2619,7 +2636,10 @@ static LoopChunk* beginMultiply(SooperLooperI *pLS, LoopChunk *loop)
 
 
 // encapsulates what happens when a multiply is ended
-static LoopChunk * endMultiply(SooperLooperI *pLS, LoopChunk *loop, int nextstate)
+//------ albBegin ----------------------------------
+// endNow: end here even with Round on (MULTIPLY_MEMORY_END_FIX).
+static LoopChunk * endMultiply(SooperLooperI *pLS, LoopChunk *loop, int nextstate, bool endNow = false)
+//------ albEnd ----------------------------------
 {
    LoopChunk *srcloop;
    int xfadeSamples = (int) (*pLS->pfXfadeSamples);
@@ -2651,13 +2671,13 @@ static LoopChunk * endMultiply(SooperLooperI *pLS, LoopChunk *loop, int nextstat
 #if ROUNDED_MULTIPLY_FILL_FIX
       // Leftover fill only for an unrounded end: a rounded multiply
       // records on to the end (ROUNDED_MULTIPLY_FILL_FIX).
-      if (*pLS->pfRoundMode == 0) pLS->lFramesUntilFilled = lInputLatency + lOutputLatency;
+      if (*pLS->pfRoundMode == 0 || endNow) pLS->lFramesUntilFilled = lInputLatency + lOutputLatency;
 #else
       pLS->lFramesUntilFilled = lInputLatency + lOutputLatency; //  to take care of leftover filling
 #endif
       //------ albEnd ----------------------------------
       
-      if (*pLS->pfRoundMode == 0) {
+      if (*pLS->pfRoundMode == 0 || endNow) {   // alb: endNow
 	 // calculate loop length
 	 loop->lLoopLength = loop->lCycles * loop->lCycleLength;
 	 loop->backfill = 1;
@@ -7772,7 +7792,18 @@ runSooperLooper(LADSPA_Handle Instance,
 		      // undo!
 		      DBG(fprintf(stderr,"Multiply fail done! Out of memory or lost source!\n"));
 		      if (loop) {
+			      //------ albBegin ----------------------------------
+#if MULTIPLY_MEMORY_END_FIX
+			      // Now: there is no room to go on to the end of
+			      // the cycle.
+			      pLS->rounding = false;
+			      loop = endMultiply(pLS, loop, STATE_PLAY, true);
+#else
+			      //------ albEnd ----------------------------------
 			      loop = endMultiply(pLS, loop, STATE_PLAY);
+			      //------ albBegin ----------------------------------
+#endif
+			      //------ albEnd ----------------------------------
 		      }
 		      else {
 			      pLS->rounding = false;
