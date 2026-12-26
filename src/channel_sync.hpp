@@ -24,7 +24,6 @@ set_channel_sync_flags (LADSPA_Handle * instances, unsigned int chan_count, bool
 {
 	for (unsigned int i = 0; i < chan_count; ++i) {
 		SooperLooperI * pLS = static_cast<SooperLooperI *>(instances[i]);
-		pLS->bLateHitBypassed = own_sync && (i > 0);
 #if SAME_SYNC_INPUT
 		pLS->bFollowsChannel0 = (i > 0);
 #else

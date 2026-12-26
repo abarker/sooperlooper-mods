@@ -116,7 +116,8 @@ the most recent revision):
 - **C2** ✓ IMPLEMENTED (inter-channel asymmetry in internal sync mode):
   ``bLateHitBypassed`` flag set by Looper on slave channels in internal
   sync mode.  Late-hit disabled in internal sync; consistent stock
-  behavior restored.  Zero JACK regression risk.
+  behavior restored.  Zero JACK regression risk.  Later replaced, and the
+  flag removed: see the note at the end of C2.
 - **C3** DEFERRED (JACK client reconnect / disconnect): real-world risk
   judged low because peer applications also crash on JACK restart;
   improved error reporting deemed sufficient.
@@ -359,7 +360,8 @@ as the master (``SAME_SYNC_INPUT``).  Only a take that waits for the trigger
 threshold still starts where the master's did (``bFollowsChannel0``).  The
 objection to Option A above was wrong:
 this branch only runs for a loop that is its own sync source, and other
-loops synced to it keep their own Sync setting.
+loops synced to it keep their own Sync setting.  ``bLateHitBypassed`` then had
+no effect any more, and was removed.
 
 
 
@@ -528,10 +530,6 @@ had no late-hit state to reset.
   until a real pulse from the new source arrives.
 - Sets ``lLastSyncPeriodSamples = ULONG_MAX`` — sentinel; BLOCK 7
   reseeds from ``fTempo`` on the very next buffer.
-
-``bLateHitBypassed`` is not reset here — BLOCK 5 in ``run()``
-overwrites it unconditionally every buffer; it self-corrects within
-one buffer period.
 
 Called from ``update_sync_source()`` which is always non-RT (event
 loop or ``initialize()``).  Zero regression risk when sync source is
@@ -1213,7 +1211,8 @@ down are appropriate for the next maintenance cycle.
    fTempo (BLOCK 7) with sanity floor in pulse path (BLOCK 8).  The
    most user-visible correctness bug actively present.
 3. **C2** ✓ COMPLETED — ``bLateHitBypassed`` flag; slave late-hit
-   disabled in internal sync mode; consistent with stock behavior.
+   disabled in internal sync mode; consistent with stock behavior.  Later
+   replaced, and the flag removed (see C2).
 4. **C4** N/A — analyzed and dropped; see C4 section.
 5. **C8** N/A — reclassified.  ``pushNewLoopChunk`` cannot return NULL
    at runtime; all memory is pre-allocated at startup.  The

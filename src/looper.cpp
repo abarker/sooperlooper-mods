@@ -1165,71 +1165,22 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	//   else {
 	//     _slave_sync_port = 1.0;
 	//   }
-	// CHANGE: replaced hardcoded 1.0 with ports[Sync] so the slave
-	// channel mirrors the master's Sync checkbox.  The internal-sync
-	// branch above (own syncin/out buf): see bFollowsChannel0 (plugin.hpp).
-	//
-	// Fix: _slave_sync_port must mirror the per-loop Sync setting
-	// (ports[Sync]) rather than being hardcoded to 1.0.
-	//
-	// The original code always wrote 1.0 here, which forced the slave
-	// channel (index > 0) of a stereo looper to have fSyncMode=1 even
-	// when the user had the per-loop Sync checkbox off.  This caused:
-	//   - The late-hit correction to fire on the slave channel only,
-	//     introducing a phase offset between stereo channels (L starts
-	//     at button-press time; R is backfilled to the sync boundary).
-	//   - The slave channel to wait for the next sync pulse on Stop
-	//     while the master stopped immediately, producing different
-	//     loop lengths per channel.
-	//
-	// Fix: use ports[Sync] so the slave mirrors the master exactly.
-	//
-	// Set SLAVE_SYNC_PORT_LEGACY_BEHAVIOR to 1 to restore the old
-	// hardcoded 1.0 behavior if regressions appear.
-#define SLAVE_SYNC_PORT_LEGACY_BEHAVIOR 0
-#if SLAVE_SYNC_PORT_LEGACY_BEHAVIOR
-	else {
-		_slave_sync_port = 1.0;
-	}
-#else
+	// CHANGE: ports[Sync], so that the other channels run with channel 0's
+	// Sync setting.  With 1.0 they had Sync on even when the loop had it
+	// off: only they waited for the next pulse on Stop, and only they
+	// could take a late hit, so the channels parted.
 	else {
 		_slave_sync_port = ports[Sync];
 	}
-#endif
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------
-	// C2 fix: set bLateHitBypassed on each plugin instance before
-	// run_loops() is called.  In internal sync mode (this loop uses its
-	// own sync buffers), the master channel (index 0) has fSyncMode=0
-	// (ports[Sync] forced to 0.0f above) and always takes the immediate
-	// start/stop path.  Slave channels (index > 0) had fSyncMode=1
-	// (_slave_sync_port = 1.0f; 0 now, see bFollowsChannel0 in plugin.hpp)
-	// and the late-hit window check could fire,
-	// causing the slave to be backfilled to the previous sync boundary
-	// while the master already started at the press time.  The result is
-	// L/R divergence of up to g_late_hit_window_ms on the stereo pair.
-	//
-	// Fix: when in internal sync mode, set bLateHitBypassed=true on all
-	// slave instances so the late-hit window checks in plugin.cc
-	// (withinWindow, stopWithinWindow, multStopInWindow) evaluate to false.  Both channels then take the immediate
-	// path — identical to stock SooperLooper behaviour, which already
-	// achieves sample-accurate alignment via the master's pfSyncOutput
-	// pulse on STATE_RECORD entry.
-	//
-	// This flag is always false in JACK sync mode because the internal
-	// sync condition (_use_sync_buf == _our_syncin_buf ||_our_syncout_buf)
-	// is never true there: zero JACK regression risk.
-	//
-	// looper.cpp already includes plugin.hpp (for port-index enums), so
-	// the cast from LADSPA_Handle to SooperLooperI* is safe and avoids
-	// the need for a new LADSPA port or cross-file accessor function.
-	// ORIGINAL STOCK CODE AT THIS LOCATION: none — purely additive.
+	// Mark the channels that follow channel 0 (bFollowsChannel0, plugin.hpp)
+	// before run_loops().
 	{
 		const bool inInternalSync =
 			(_use_sync_buf == _our_syncin_buf ||
 			 _use_sync_buf == _our_syncout_buf);
-		// bLateHitBypassed, and bFollowsChannel0 (plugin.hpp)
 		set_channel_sync_flags (_instances, _chan_count, inInternalSync);
 	}
 	//------ albEnd ----------------------------------
@@ -1239,11 +1190,11 @@ Looper::run (nframes_t offset, nframes_t nframes)
 	_output_peak = flush_to_zero (f_clamp (DB_CO (CO_DB(_output_peak) - nframes * _falloff_per_sample), 0.0f, 20.0f));
 
 	//------ albBegin ----------------------------------
-	// REL_SYNC_STALE_PHASE_FIX (plugin.cc): the other channels' sync input
-	// is channel 0's sync output, which carries channel 0's own loop
-	// boundaries while Sync is off, so only channel 0 can track the
-	// source; give the others its count.
-	// With SAME_SYNC_INPUT they all have the source and count themselves.
+	// REL_SYNC_STALE_PHASE_FIX (plugin.cc): with SAME_SYNC_INPUT every
+	// channel has the source's pulses and counts them itself.  Without it
+	// the others' sync input is channel 0's sync output, which carries its
+	// own loop boundaries while Sync is off, so only channel 0 can track
+	// the source; give the others its count.
 #if REL_SYNC_STALE_PHASE_FIX && !SAME_SYNC_INPUT
 	for (unsigned int i = 1; i < _chan_count; ++i) {
 		static_cast<SooperLooperI*>(_instances[i])->lTrackedSinceSync =
@@ -1286,8 +1237,6 @@ Looper::run (nframes_t offset, nframes_t nframes)
 //   lGlobalSamplesSinceSync = 0  -> T = 0 on first press; no correction
 //   lLastSyncPeriodSamples  = ULONG_MAX  -> sentinel; runSooperLooper()
 //                                   reseeds it from fTempo on the very next buffer
-// bLateHitBypassed is NOT reset here: run() above overwrites it
-// unconditionally on every buffer, so it self-corrects within 10 ms.
 void
 Looper::reset_late_hit_state()
 {

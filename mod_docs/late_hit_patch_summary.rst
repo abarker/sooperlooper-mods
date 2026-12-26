@@ -3114,13 +3114,6 @@ exists per loop channel.
        ``ULONG_MAX`` (sentinel meaning "no period known yet"); reset to ``ULONG_MAX``
        by ``reset_late_hit_state()`` on a sync-source change, and when Sync is
        switched back on.
-   * - ``bLateHitBypassed``
-     - **[NEW]**
-     - ``bool``
-     - Set ``true`` on slave channels (index > 0) of a loop that is its own sync
-       source, every buffer, before the loops run. It kept the late-hit correction
-       off there. Those channels now run with Sync off, where no correction acts,
-       so it no longer changes anything.
    * - ``lSamplesSinceSync``
      - pre-existing
      - ``unsigned long``
@@ -3219,7 +3212,7 @@ Buffer Variables (local to ``runSooperLooper()``)
      - **[NEW]**
      - ``bool`` (local)
      - Late-start gate: true when ``T > 0 && T ≤ shiftSamples && T + 1 + SampleCount ≤
-       lInputBufSize && fSyncMode == 1 && bSyncPulseReceived && !bLateHitBypassed``.
+       lInputBufSize && fSyncMode == 1 && bSyncPulseReceived``.
        The third term keeps the backfill clear of the part of the input ring this
        block has already overwritten.  Quantize mode is not a condition; the
        correction fires for any external sync source.
@@ -3227,7 +3220,7 @@ Buffer Variables (local to ``runSooperLooper()``)
      - **[NEW]**
      - ``bool`` (local)
      - Late-stop gate: ``T > 0 && T ≤ shiftSamples && fSyncMode == 1 &&
-       bSyncPulseReceived && loop ≠ NULL && !bLateHitBypassed``.
+       bSyncPulseReceived && loop ≠ NULL``.
    * - ``trimmedLength``
      - **[NEW]**
      - ``unsigned long`` (local)
@@ -3248,7 +3241,7 @@ Buffer Variables (local to ``runSooperLooper()``)
      - **[NEW]**
      - ``bool`` (local)
      - Multiply-end gate: ``T > 0 && T ≤ shiftSamples && fSyncMode == 1 &&
-       bSyncPulseReceived && lCycles ≥ 2 && boundaryIsCycleStart && !bLateHitBypassed``.
+       bSyncPulseReceived && lCycles ≥ 2 && boundaryIsCycleStart``.
        The ``lCycles ≥ 2`` guard prevents decrementing to a zero-length loop;
        ``boundaryIsCycleStart`` requires the boundary just passed to be where the
        current cycle began, not a beat inside it (see `Known Issues and Future Work`_).

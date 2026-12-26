@@ -39,8 +39,9 @@
 // REL_SYNC_STALE_PHASE_FIX: compile-time switch for a STOCK bug fix; the
 // full writeup is the comment block near the top of plugin.cc.  Defined
 // here, not in plugin.cc, because looper.cpp and the test harness use it
-// too (the tracked count's copy to the other channels, and its reset on
-// a sync source change).  Set to 0 to revert to the stock behaviour.
+// too (the tracked count's reset on a sync source change, and without
+// SAME_SYNC_INPUT its copy to the other channels).  Set to 0 to revert to
+// the stock behaviour.
 #define REL_SYNC_STALE_PHASE_FIX 1
 #if REL_SYNC_STALE_PHASE_FIX
 #include <climits>
@@ -608,11 +609,11 @@ typedef struct {
 	//------ albBegin ----------------------------------
 #if REL_SYNC_STALE_PHASE_FIX
 	// REL_SYNC_STALE_PHASE_FIX (plugin.cc): samples since the last sync
-	// pulse, tracked on channel 0 in every state whatever the Sync
-	// setting, and the longest pulse spacing since it became known (0 =
-	// not known).
-	// REL_SYNC_PHASE_UNKNOWN when not known.  Looper::run() copies channel
-	// 0's count to the other channels before each run().
+	// pulse, tracked in every state whatever the Sync setting, and the
+	// longest pulse spacing since it became known (0 = not known).
+	// REL_SYNC_PHASE_UNKNOWN when not known.  Every channel counts for
+	// itself; without SAME_SYNC_INPUT only channel 0 does, and
+	// Looper::run() copies its count to the others before each run().
 	// fQuantModeLastBuffer: the previous buffer's Quantize, to see it change.
 	unsigned int lTrackedSinceSync;
 	unsigned int lTrackedSyncPeriod;
@@ -633,19 +634,6 @@ typedef struct {
 	//------ albEnd ----------------------------------
 
 	//------ albBegin ----------------------------------
-	// C2 fix: per-channel bypass flag set by Looper::run() each buffer.
-	// True on slave channels (index > 0) when the loop uses its own
-	// sync buffers (internal sync mode).  Gates the three late-hit window
-	// checks in plugin.cc (withinWindow, stopWithinWindow,
-	// multStopInWindow): when true, the late-hit
-	// correction is skipped, preventing stereo divergence between a
-	// master channel (fSyncMode=0, always immediate) and its slave
-	// (fSyncMode=1, late-hit could otherwise fire).
-	// In JACK sync mode this flag is always false: zero JACK regression
-	// risk.  calloc() zeroes the struct so default is false;
-	// activateSooperLooper() also sets it explicitly for clarity.
-	bool bLateHitBypassed;
-
 	// Own sync fix, and SAME_SYNC_INPUT (set by set_channel_sync_flags(),
 	// channel_sync.hpp): this is one of the other channels (index > 0).
 	// Stock ran those of a loop that is its own sync source with Sync on,
@@ -687,8 +675,7 @@ typedef struct {
 	// from an empty loop.
 	// Also gates cancel_record_mute (plugin.cc): the command is ignored
 	// for a record started from Mute, Paused or an empty loop.
-	// calloc() zeroes the struct so default is false, matching
-	// bLateHitBypassed's convention above.
+	// calloc() zeroes the struct so default is false.
 	bool bRecordEnteredFromActivePlay;
 	//------ albEnd ----------------------------------
 

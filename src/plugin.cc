@@ -2161,8 +2161,7 @@ activateSooperLooper(LADSPA_Handle Instance) {
   pLS->lGlobalSamplesSinceSync = 0;
   pLS->bSyncPulseReceived = false;
   pLS->lLastSyncPeriodSamples = ULONG_MAX; // sentinel: no period measured yet
-  pLS->bLateHitBypassed = false;           // C2 fix: set each buffer by Looper::run()
-  pLS->bFollowsChannel0 = false;           // Own sync fix: as above
+  pLS->bFollowsChannel0 = false;           // Own sync fix: set each buffer by Looper::run()
   pLS->lThresholdStart = -1;
   // Initialise as "already on" so the very first run() call after
   // instantiation never sees a spurious off->on transition (harmless
@@ -4437,19 +4436,15 @@ runSooperLooper(LADSPA_Handle Instance,
 			      // stop waits for the recorded phase offset, not the pulse, so
 			      // trimming to the pulse gave a loop that was not a whole number
 			      // of cycles.
-			      // C2 fix: bLateHitBypassed prevents late-hit firing on slave
-			      // channels in internal sync mode; it is set in Looper::run().
 			      bool stopWithinWindow = (T > 0
 			                               && T <= shiftSamples
 			                               && fSyncMode == 1.0f
 			                               && pLS->bSyncPulseReceived
-			                               && loop != NULL
-			                               && !pLS->bLateHitBypassed);
+			                               && loop != NULL);
 			      // Late enough for the settings, but the window was limited
 			      // to the input history.
 			      if (!stopWithinWindow && T > shiftSamples && T <= lateHitWindowWanted (pLS)
-			          && fSyncMode == 1.0f && pLS->bSyncPulseReceived && loop != NULL
-			          && !pLS->bLateHitBypassed)
+			          && fSyncMode == 1.0f && pLS->bSyncPulseReceived && loop != NULL)
 				      noteHistoryShort (pLS, T + 1);
 
 			      SYNCWDBG(SL_LOG_RT(
@@ -4669,14 +4664,11 @@ runSooperLooper(LADSPA_Handle Instance,
 		 // Rel Sync fix: fSyncMode == 1 only.  Under Rel Sync (2) a record
 		 // starts where it is pressed and its offset from the pulse is the
 		 // point; moving the start back to the pulse would defeat that.
-		 // C2 fix: bLateHitBypassed prevents late-hit firing on slave
-		 // channels in internal sync mode; it is set in Looper::run().
 		 // The backfill reads T + 1 samples back from this block in the
 		 // input ring, which this block has already partly overwritten.
 		 const bool lateCanFire = (T > 0
 		                           && fSyncMode == 1.0f
-		                           && pLS->bSyncPulseReceived
-		                           && !pLS->bLateHitBypassed);
+		                           && pLS->bSyncPulseReceived);
 		 bool withinWindow = (lateCanFire
 		                      && T <= shiftSamples
 		                      && T + 1 + SampleCount <= pLS->lInputBufSize);
@@ -5163,8 +5155,6 @@ runSooperLooper(LADSPA_Handle Instance,
 						      //------ albEnd ----------------------------------
 						      const bool boundaryIsCycleStart =
 							      labs (sinceCycle - cycleFromBoundary) <= (long) (shiftSamples / 2);
-						      // C2 fix: bLateHitBypassed prevents late-hit firing on slave
-						      // channels in internal sync mode; it is set in Looper::run().
 						      // Rel Sync fix: fSyncMode == 1 only, as for the record
 						      // start and stop (Rel Sync is 2).
 						      bool multStopInWindow = (T > 0
@@ -5172,8 +5162,7 @@ runSooperLooper(LADSPA_Handle Instance,
 							                              && fSyncMode == 1.0f
 							                              && pLS->bSyncPulseReceived
 							                              && loop->lCycles >= 2
-							                              && boundaryIsCycleStart
-							                              && !pLS->bLateHitBypassed);
+							                              && boundaryIsCycleStart);
 						      SYNCWDBG(SL_LOG_RT(
 							      "%u:%u  MultiplyEnd: T=%lu shiftSamples=%lu lCycles=%lu"
 							      " sinceCycle=%ld (cycle start at the boundary: %ld)"
@@ -5696,8 +5685,7 @@ runSooperLooper(LADSPA_Handle Instance,
 	   bool withinMuteWindow = (muteT > 0
 	                            && muteT <= muteShiftSamples
 	                            && fSyncMode > 0.0f
-	                            && pLS->bSyncPulseReceived
-	                            && !pLS->bLateHitBypassed);
+	                            && pLS->bSyncPulseReceived);
 
 	   SYNCWDBG(SL_LOG_RT(
 	       "\n%u:%u  MUTE/PAUSE button: lGlobalSyncAtButtonPress=%llu"
@@ -7169,7 +7157,6 @@ runSooperLooper(LADSPA_Handle Instance,
 	      // at the next point.  The take's last point only moves while
 	      // recording, so this can hold only on the first sample here.
 	      const bool relSyncLate = (fSyncMode == 2.0f
-	                                && !pLS->bLateHitBypassed
 	                                && loop->lRelSyncLastPoint > loop->lStartEarly
 	                                && lCurrPos - loop->lRelSyncLastPoint <= lateStopWindow);
 #endif
@@ -7182,7 +7169,6 @@ runSooperLooper(LADSPA_Handle Instance,
 	                                  && lSampleIndex == 0
 	                                  && pfSyncInput[lSampleIndex] == 0.0f
 	                                  && pLS->bSyncPulseReceived
-	                                  && !pLS->bLateHitBypassed
 	                                  && lGlobalSyncAtButtonPress > 0
 	                                  && lGlobalSyncAtButtonPress <= lateStopWindow
 	                                  && loop->dCurrPos > (double) (lGlobalSyncAtButtonPress + 1 + xfadeSamples
