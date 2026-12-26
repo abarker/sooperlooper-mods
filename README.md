@@ -99,6 +99,9 @@ starts and stops, for driving external hardware.  No ALSA bridge or
 - A Once plays the whole loop, and a Trigger after Replace or Substitute
   keeps the loop.  Pause from Mute ends Paused.
 - No crash when a recording waiting for its stop runs out of loop memory.
+- No hang when a Multiply with Round on uses up the loop memory, or when
+  an Overdub, Replace, or Substitute starts on a multiplied loop longer
+  than half of it.  In stock the sound stops until a restart.
 - Autoset sees latency reported by programs between the interface and
   SooperLooper, and `-S` selects the JACK server.
 - Fewer xruns on transport locates.

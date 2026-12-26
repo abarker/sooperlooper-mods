@@ -103,7 +103,12 @@ point the tests at it::
     jackd -n sltest -d dummy -r 48000 -p 256 &
     JACK_DEFAULT_SERVER=sltest python3 -m pytest
 
-This runs SWIG to generate the Python bindings and compiles the shared
+On a heavily loaded computer a test's client can fail to connect to the
+server.  The test then fails with an error such as "'NoneType' object has
+no attribute 'set_port'", or the run crashes.  Run it again with less
+running beside it.
+
+``make`` runs SWIG to generate the Python bindings and compiles the shared
 library ``_test_engine.so``.
 
 
