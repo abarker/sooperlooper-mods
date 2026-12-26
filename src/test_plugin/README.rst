@@ -398,6 +398,12 @@ testdef_multiply_memory_end.py
     keeps what was multiplied.  In child processes, as above; one whose
     audio thread hangs says so and ends.
 
+testdef_overdub_long_multiply.py
+    Tests for SELF_SOURCE_FILL_FIX: an Overdub, Replace, or Substitute on
+    a multiplied loop longer than half of the memory, before it has played
+    to its end, starts, and leaves no old memory in the loop.  In child
+    processes, as above.
+
 
 testdef_multiply_end.py
     Tests for MULTIPLY_END_FIX: a multiply end leaves no silent stretch

@@ -348,6 +348,13 @@ item links to its full description.
   as it does with Round off: the loop plays, whole cycles long, and is
   silent from where the memory ran out.
 
+- **An Overdub on a very long multiplied loop no longer hangs**
+  (``SELF_SOURCE_FILL_FIX``, on by default).  In stock 1.7.9, on a loop
+  longer than half of the loop memory, made by a Multiply with Round off,
+  an Overdub, Replace, or Substitute pressed before the loop had played
+  to its end hung the audio thread.  Now it starts, and the part of the
+  last cycle that had not been filled yet stays silent.
+
 - **An Insert keeps the old loop whole** (``INSERT_GAP_FILL_FIX``, on by
   default).  In stock 1.7.9, with Quantize off, input plus output latency
   of the old loop (31 ms at 743/743), just before where the insert
@@ -2021,6 +2028,13 @@ a member to ``Engine``). ``ALB_TEMPO_ONLY_WHEN_ROLLING``,
      - ``1``
      - When 1 (default), a stock 1.7.9 bug fix is active: a Multiply that
        uses up the loop memory ends at once with Round on too, instead of
+       hanging the audio thread.  Set to 0 for stock.
+   * - ``SELF_SOURCE_FILL_FIX``
+     - ``plugin.cc``
+     - ``1``
+     - When 1 (default), a stock 1.7.9 bug fix is active: a loop that
+       became its own source, because there was no room for a new layer,
+       is filled with silence where it was still unfilled, instead of
        hanging the audio thread.  Set to 0 for stock.
    * - ``INSERT_GAP_FILL_FIX``
      - ``plugin.cc``

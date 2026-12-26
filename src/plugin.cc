@@ -788,6 +788,25 @@ unsigned long sl_input_history_samples(unsigned long sample_rate)
 //------ albEnd ----------------------------------
 
 //------ albBegin ----------------------------------
+// SELF_SOURCE_FILL_FIX: compile-time safety switch for a STOCK bug (not one
+// this fork introduced).
+//
+// The bug: when there is no room for a new layer (a loop longer than half of
+// the memory), beginOverdub() puts it into the loop itself, and makes the
+// loop its own source.  If the loop still had a part to fill, as after a
+// Multiply with Round off, fillLoops() followed the sources down to the
+// oldest unfilled one for ever: the audio thread hung.  Replace and
+// Substitute start the same way.
+//
+// The fix: stop at a loop that is its own source, and fill what is left of
+// it with silence, as for any source that is gone.  (Copying it onto itself
+// would keep whatever was in the memory before.)
+// Tests: test_plugin/testdef_overdub_long_multiply.py.
+// Set to 0 to revert to the stock (buggy) behaviour.
+#define SELF_SOURCE_FILL_FIX 1
+//------ albEnd ----------------------------------
+
+//------ albBegin ----------------------------------
 // SYNCWDEBUG: master switch for ALL debug output in this file.
 // When defined:
 //   - a sentinel file is written at binary-load time.
@@ -2319,6 +2338,11 @@ static inline void fillLoops(SooperLooperI *pLS, LoopChunk *mloop, unsigned long
    {
       if (nloop->valid && (nloop->frontfill || nloop->backfill)) {
 	 loop = nloop;
+	 //------ albBegin ----------------------------------
+#if SELF_SOURCE_FILL_FIX
+	 if (nloop->srcloop == nloop) break;
+#endif
+	 //------ albEnd ----------------------------------
 	 continue;
       }
       
@@ -2332,11 +2356,20 @@ static inline void fillLoops(SooperLooperI *pLS, LoopChunk *mloop, unsigned long
    for (; loop; loop=loop->next)
    {
       srcloop = loop->srcloop;
+      //------ albBegin ----------------------------------
+      // SELF_SOURCE_FILL_FIX: a loop that is its own source has none left to
+      // fill from.  (With leavemarks the position is one already written.)
+#if SELF_SOURCE_FILL_FIX
+      const bool noSource = (srcloop == loop && !leavemarks);
+#else
+      const bool noSource = false;
+#endif
+      //------ albEnd ----------------------------------
 
       // leavemarks is a special hack
       if (leavemarks || (loop->frontfill && lCurrPos<=loop->lMarkH && lCurrPos>=loop->lMarkL))
       {
-	      if (!srcloop->valid) {
+	      if (!srcloop->valid || noSource) {   // alb: noSource
 		      // if src is not valid, fill with silence
 		      pLS->pSampleBuf[(loop->lLoopStart + lCurrPos) & pLS->lBufferSizeMask] = 0.0f;
 		      //DBG(fprintf(stderr, "srcloop invalid\n"));
@@ -2369,7 +2402,7 @@ static inline void fillLoops(SooperLooperI *pLS, LoopChunk *mloop, unsigned long
       else if (loop->backfill && lCurrPos<=loop->lMarkEndH && lCurrPos>=loop->lMarkEndL)		
       {
 
-	      if (srcloop && !srcloop->valid) {
+	      if (srcloop && (!srcloop->valid || noSource)) {   // alb: noSource
 		      // if src is not valid, fill with silence
 		      pLS->pSampleBuf[(loop->lLoopStart + lCurrPos) & pLS->lBufferSizeMask] = 0.0f;
 		      //DBG(fprintf(stderr, "srcloop invalid\n"));
