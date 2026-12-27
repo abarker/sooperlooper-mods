@@ -24,7 +24,7 @@ meant to be an introduction and a possible starting point.
 
 .. note::
 
-   This guide assumes the modified SooperLooper 1.7.9-mods.1 from the current
+   This guide assumes the modified SooperLooper 1.7.9-mods.2 from the current
    repo.  Among other things, it adds **late-hit corrections** (a press just
    after the beat counts as on time), sync that stays on the JACK transport
    master's beat through tempo changes, a command that, when bound to a long
